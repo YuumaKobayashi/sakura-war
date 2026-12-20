@@ -18,7 +18,7 @@ class Game {
     this.players = [];
     for (let i = 0; i < 8; i++) {
       const human = !this.headless && i === 0;
-      const p = new Player(i, human ? '你' : 'AI·' + AI_NAMES[i], human);
+      const p = new Player(i, human ? opts.name || '你' : 'AI·' + AI_NAMES[i], human);
       if (!human) p.mains = Rand.shuffle(FACTIONS.map(f => f.id)).slice(0, CONFIG.mainFactionCount);
       this.players.push(p);
     }
@@ -29,6 +29,56 @@ class Game {
     this.humanDamage = {};    // 你的每张牌整局累计伤害
     this.lastStats = null;    // 你上一场战斗的统计
     this.carousel = null;
+    this.star3 = new Set();   // 你这局合成过的 3 星
+    this.playTime = 0;        // 这局实际玩了多少秒
+  }
+
+  // ---------------- 续局存档 ----------------
+  // 只在准备阶段存。战斗和选秀中途关掉网页，会回到最近一次准备阶段
+  serialize() {
+    const ref = u => [u.card.id, u.star, u.items];
+    return {
+      ver: GAME_VERSION, round: this.round, timer: Math.round(this.timer), playTime: Math.round(this.playTime), star3: [...this.star3],
+      pool: { counts: this.pool.counts, ids: this.pool.cards.map(c => c.id), remaining: this.pool.remaining },
+      players: this.players.map(p => ({
+        hp: p.hp, gold: p.gold, level: p.level, xp: p.xp, mains: p.mains, items: p.items, focus: p.focus, streak: p.streak,
+        alive: p.alive, rank: p.rank, shop: p.shop.map(c => c && c.id), shopLocked: p.shopLocked,
+        units: p.units.map(u => [...ref(u), u.pos]), lastBoard: p.lastBoard && p.lastBoard.map(ref),
+      })),
+      hpHistory: this.hpHistory, logs: this.logs,
+      humanDamage: Object.values(this.humanDamage).map(d => [d.card.id, Math.round(d.dmg)]),
+    };
+  }
+  restore(d) {
+    const card = id => { const c = CARD_BY_ID[id]; if (!c) throw new Error('存档里有不认识的牌 ' + id); return c; };
+    const cards = d.pool.ids.map(card);
+    this.pool.cards = cards; this.pool.counts = d.pool.counts; this.pool.remaining = { ...d.pool.remaining };
+    this.pool.byTier = Object.fromEntries(['B', 'A', 'S'].map(t => [t, cards.filter(c => c.tier === t)]));
+    d.players.forEach((s, i) => {
+      const p = this.players[i];
+      for (const k of ['hp', 'gold', 'level', 'xp', 'mains', 'items', 'focus', 'streak', 'alive', 'rank', 'shopLocked']) p[k] = s[k];
+      p.shop = s.shop.map(id => id && card(id));
+      p.units = s.units.map(([id, star, items, pos]) => ({ uid: UID++, card: card(id), star, items, pos }));
+      p.lastBoard = s.lastBoard ? s.lastBoard.map(([id, star, items]) => ({ card: card(id), star, items })) : undefined;
+    });
+    this.hpHistory = d.hpHistory; this.logs = d.logs; this.round = d.round; this.star3 = new Set(d.star3); this.playTime = d.playTime || 0;
+    this.humanDamage = Object.fromEntries(d.humanDamage.map(([id, dmg]) => [id, { card: card(id), dmg }]));
+    this.phase = 'prep'; this.timer = Math.max(15, d.timer);   // 回来后至少给 15 秒缓一缓
+    this.onChange();
+  }
+
+  // 打完后写进对战记录的内容（store.js 会再清洗一遍）
+  matchRecord() {
+    const h = this.human, board = h.lastBoard || h.boardUnits();
+    const snap = c => ({ id: c.id, name: c.name, tier: c.tier, cost: c.cost, faction: c.faction, classes: c.classes });
+    return {
+      ts: Date.now(), ver: GAME_VERSION, rank: h.rank, round: this.round, level: h.level, mins: Math.round(this.playTime / 60),
+      star3: this.star3.size, mains: h.mains, names: this.players.map(p => p.name),
+      traits: computeTraits(board).filter(t => t.lvl >= 0).map(t => [t.trait.id, t.count, t.lvl]),
+      board: board.map(u => ({ card: snap(u.card), star: u.star, items: u.items })),
+      mvp: Object.values(this.humanDamage).sort((a, b) => b.dmg - a.dmg).slice(0, 5).map(m => ({ card: snap(m.card), dmg: m.dmg })),
+      hp: this.hpHistory,
+    };
   }
 
   get human() { return this.players.find(p => p.isHuman) || null; }
@@ -133,7 +183,7 @@ class Game {
     if (k >= 0) {
       p.units.push({ uid: UID++, card: opt.card, star: 1, items: [], pos: { type: 'bench', i: k } });
       const star = p.checkMerge(opt.card.id);
-      if (p.isHuman && star) this.log(`${opt.card.name} 升到 ${star} 星`);
+      if (p.isHuman && star) { this.log(`${opt.card.name} 升到 ${star} 星`); if (star === 3) this.star3.add(opt.card.id); }
     } else {
       p.gold += opt.card.cost; this.pool.give(opt.card.id, 1);   // 备战席满：直接折成金币
       if (p.isHuman) this.log(`备战席满了，${opt.card.name} 折成 ${opt.card.cost} 金`);
@@ -206,6 +256,7 @@ class Game {
   }
 
   update(dt) {
+    this.playTime += dt;
     if (this.phase === 'prep') {
       this.timer -= dt;
       if (this.timer <= 0) this.startBattles();
@@ -228,7 +279,7 @@ class Game {
 
   resolveRound() {
     const dmg = (b, side) => this.baseDamage() +
-      b.alive(side).reduce((s, u) => s + u.star + TIER_INFO[u.card.tier].dmg, 0);
+      b.alive(side).filter(u => !u.summoned).reduce((s, u) => s + u.star + TIER_INFO[u.card.tier].dmg, 0);
     const win = p => { p.streak = p.streak > 0 ? p.streak + 1 : 1; p.gold += CONFIG.winGold; };
     const lose = (p, d) => { p.streak = p.streak < 0 ? p.streak - 1 : -1; p.hp -= d; return d; };
 
@@ -298,9 +349,9 @@ class Game {
     this.lastStats = {
       round: this.round, opp: m.b.name + (m.ghost ? '（镜像）' : ''),
       result: b.winner === 0 ? '胜利' : b.winner === 1 ? '失败' : '平局',
-      units: b.units.map(u => ({ card: u.card, star: u.star, side: u.side, dealt: u.dmgDealt, taken: u.dmgTaken, healed: u.healed, dead: u.dead })),
+      units: b.units.filter(u => !u.summoned).map(u => ({ card: u.card, star: u.star, side: u.side, dealt: u.dmgDealt, taken: u.dmgTaken, healed: u.healed, dead: u.dead })),
     };
-    for (const u of b.units) if (u.side === 0) {
+    for (const u of b.units) if (u.side === 0 && !u.summoned) {
       const r = this.humanDamage[u.card.id] = this.humanDamage[u.card.id] || { card: u.card, dmg: 0 };
       r.dmg += u.dmgDealt;
     }

@@ -45,14 +45,15 @@ function cardTipHTML(card, star = 1, extra = '') {
     <div class="tip-sec tip-stats">
       ${stat('生命', fmt(card.hp * sm))}${stat('攻击', fmt(card.atk * sm))}${stat('攻速', card.as)}
       ${stat('射程', card.range)}${stat('护甲', card.armor)}${stat('魔抗', card.mr)}</div>
-    <div class="tip-sec tip-skill"><b>${sk.name}</b><span>法力 ${card.mana}</span><p>${sk.desc(skillValue(card, star))}</p></div>
+    <div class="tip-sec tip-skill ${sk.sig ? 'sig' : ''}"><b>${sk.name}</b>${sk.sig ? '<em>专属</em>' : ''}<span>法力 ${card.mana}</span><p>${sk.desc(skillValue(card, star))}</p></div>
     ${extra ? `<div class="tip-sec tip-extra">${extra}</div>` : ''}</div>`;
 }
 function traitTipHTML(t, count = 0, lvl = -1) {
   const who = t.scope === 'team' ? '作用于全体友军' : `作用于${t.name}成员`;
   return `<div class="tip-sec tip-trait"><h4 style="--c:${t.type === 'faction' ? t.color : '#cfc6d8'}">${iconSVG(t.id)}${t.name}</h4>
     <div class="sub">${t.type === 'faction' ? '阵营' : '职业'} · 场上 ${count} 个 · ${who}<br>同名棋子只算一次</div>
-    ${t.levels.map((n, i) => `<div class="lv ${i <= lvl ? 'on' : ''}"><span>${n}</span>${describeBuff(t.buffs[i])}</div>`).join('')}</div>`;
+    ${t.levels.map((n, i) => `<div class="lv ${i <= lvl ? 'on' : ''}"><span>${n}</span>${describeBuff(t.buffs[i])}</div>`).join('')}
+    <div class="sp ${lvl >= 1 ? 'on' : ''}"><b>${t.special.name}</b><span>${lvl >= 1 ? (lvl === 2 ? '已强化' : '已解锁') : `${t.levels[1]} 个解锁，${t.levels[2]} 个强化`}</span><p>${specialDesc(t, Math.max(0, lvl))}</p></div></div>`;
 }
 function itemTipHTML(id, extra = '') {
   const it = ITEMS[id];
@@ -69,7 +70,7 @@ function itemTipHTML(id, extra = '') {
 function monsterTipHTML(u) {
   const c = u.card;
   return `<div class="tip-card" style="--fc:${c.color}"><div class="tip-art" style="background-image:url(${cardArtURL(c, 520, 260)})">
-    <div class="tip-title"><b>${c.name}</b></div><div class="tip-sub">野怪 · 不计羁绊，不放技能</div></div>
+    <div class="tip-title"><b>${c.name}</b></div><div class="tip-sub">${c.summon ? '召唤物 · 存活不计入扣血' : '野怪 · 不计羁绊，不放技能'}</div></div>
     <div class="tip-sec tip-stats"><div><span>生命</span><b>${fmt(u.hp)}</b></div><div><span>攻击</span><b>${fmt(u.atk)}</b></div><div><span>射程</span><b>${c.range}</b></div></div></div>`;
 }
 function itemsLine(items) { return items.length ? '装备：' + items.map(id => ITEMS[id].name).join('、') : ''; }
@@ -133,6 +134,7 @@ function renderUI() {
   nx.className = 'next-tag' + (game.pve || game.phase === 'carousel' ? ' now' : '');
   $('#mains').innerHTML = h.mains.map(id => tgHTML(id)).join('');
   renderShop(); renderTraits(); renderItems(); renderPlayers(); renderLog();
+  if (game.phase === 'prep' && h.alive) STORE.saveRun(game.serialize());   // 准备阶段的每一步都存，关掉网页能接着打
 }
 
 function renderShop() {
@@ -179,6 +181,7 @@ function renderTraits() {
     const maxN = t.trait.levels[t.trait.levels.length - 1];
     const pips = Array.from({ length: maxN }, (_, i) => `<i class="${i < t.count ? 'on' : ''}${t.trait.levels.includes(i + 1) ? ' mark' : ''}"></i>`).join('');
     const next = t.trait.levels.find(n => n > t.count);
+    if (t.lvl >= 1) el.classList.add('sp');
     el.innerHTML = `<div class="tr-badge">${iconSVG(t.trait.id)}</div>
       <div class="tr-info"><div class="tr-name"><b>${t.trait.name}</b><span>${t.count}${next ? ' / ' + next : ''}</span></div><div class="pips">${pips}</div></div>`;
     bindTip(el, () => traitTipHTML(t.trait, t.count, t.lvl));
@@ -208,15 +211,16 @@ function renderItems() {
 const AV_COLORS = ['#46d6c8', '#7cc8ff', '#ff6a3d', '#a97bff', '#eda35a', '#3f9dff', '#ff7ad6', '#b9c6d2'];
 function renderPlayers() {
   const vs = game.phase === 'battle' && game.humanMatch && !game.humanMatch.pve ? game.humanMatch.b : null;
+  const me = STORE.profile();
   const list = game.players.slice().sort((a, b) => (b.alive - a.alive) || (b.hp - a.hp) || (a.rank - b.rank));
   $('#players').innerHTML = list.map(p => {
     const initial = p.isHuman ? '你' : p.name.replace('AI·', '').slice(0, 1);
     const cls = [p.isHuman && 'me', p === vs && 'vs', !p.alive && 'dead', p.alive && p.hp <= 30 && 'low'].filter(Boolean).join(' ');
     return `<div class="pl ${cls}" data-id="${p.id}" style="--c:${AV_COLORS[p.id]}">
-      <div class="av"><span>${initial}</span></div>
+      <div class="av ${p.isHuman ? 'frame-' + me.frame[1] : ''}"><span>${initial}</span></div>
       <div class="pl-main"><div class="pl-top"><span class="nm">${p.name}</span><span class="hp">${p.alive ? p.hp : '第' + p.rank}</span></div>
       <div class="bar"><i style="width:${Math.max(0, p.hp)}%"></i></div>
-      <div class="meta"><span>Lv${p.level}</span>${p.mains.map(id => `<i style="background:${TRAITS[id].color}"></i>`).join('')}${p.items.length ? `<span>装备 ${p.items.length}</span>` : ''}</div></div>
+      <div class="meta"><span>${p.level} 级</span>${p.mains.map(id => `<i style="background:${TRAITS[id].color}"></i>`).join('')}${p.isHuman ? `<span class="ti">${me.title}</span>` : p.items.length ? `<span>装备 ${p.items.length}</span>` : ''}</div></div>
     </div>`;
   }).join('');
   $$('#players .pl').forEach(el => bindTip(el, () => playerTipHTML(game.players[+el.dataset.id])));
@@ -264,7 +268,8 @@ function updateBattleMode(dt) {
     ui.bhLag[side] = Math.max(k, ui.bhLag[side] - (dt || 0) * .45);
     el.querySelector('.bh-bar i').style.width = k * 100 + '%';
     el.querySelector('.bh-bar em').style.width = ui.bhLag[side] * 100 + '%';
-    const cnt = `存活 ${us.filter(u => !u.dead).length}/${us.length}`, c = el.querySelector('.bh-cnt');
+    const real = us.filter(u => !u.summoned);
+    const cnt = `存活 ${real.filter(u => !u.dead).length}/${real.length}`, c = el.querySelector('.bh-cnt');
     if (c.textContent !== cnt) c.textContent = cnt;
   });
   const t = game.intro > 0 ? '准备' : b.over ? '结束' : Math.max(0, Math.ceil(CONFIG.battleTimeLimit - b.time)) + ' 秒';
@@ -302,6 +307,7 @@ function updateHud() {
 // 升星：3 星有专门的庆祝（金色粒子从棋子身上炸开）
 function celebrateStar(card, star) {
   game.log(`${card.name} 升到 ${star} 星`);
+  if (star === 3) game.star3.add(card.id);
   if (star < 3) { toast(`${card.name} 升到 <b>${star} 星</b>`, 'good'); SFX.play('star'); return; }
   toast(`★★★ <b>${card.name}</b> 升到 3 星！`, 'good big');
   SFX.play('star3');
@@ -459,7 +465,7 @@ function bindInput() {
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'SELECT') return;
     if (e.key.toLowerCase() === 'm' && !document.getElementById('rules')) { toggleSound(); return; }
-    if (!$('#modal').classList.contains('hidden') || !game.human || game.phase === 'setup' || game.phase === 'over') return;
+    if (e.target.tagName === 'INPUT' || !$('#modal').classList.contains('hidden') || !game.human || game.phase === 'setup' || game.phase === 'over') return;
     const k = e.key.toLowerCase();
     if (k === 'd') doRefresh();
     else if (k === 'f') doBuyXp();
@@ -474,7 +480,8 @@ function bindInput() {
     renderUI();
   };
   $('#btn-ready').onclick = doReady;
-  $('#btn-speed').onclick = () => { game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 4 : 1; renderUI(); };
+  $('#btn-speed').onclick = () => { game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 4 : 1; STORE.setting('speed', game.speed); renderUI(); };
+  $('#btn-profile').onclick = () => PROFILE.open();
   $('#btn-sound').onclick = toggleSound;
   $('#btn-pool').onclick = showPoolModal;
   $('#btn-stats').onclick = () => game.lastStats && showStatsModal(game.lastStats);
@@ -500,7 +507,8 @@ function showStartModal(onStart) {
   const pool = game.pool, sel = [], need = CONFIG.mainFactionCount;
   openModal(`
     <div class="modal-head"><h2>选择偏好阵营</h2>
-      <p>挑 ${need} 个。之后商店里约 ${CONFIG.mainFactionChance * 100}% 的牌会从这两个阵营里出。偏好只影响商店，不加属性。</p></div>
+      <p>挑 ${need} 个。之后商店里约 ${CONFIG.mainFactionChance * 100}% 的牌会从这两个阵营里出。偏好只影响商店，不加属性。</p>
+      <button id="pf-chip" class="pf-chip"></button></div>
     <div class="pool-line"><span class="lbl">本局卡池</span>
       ${['B', 'A', 'S'].map(t => `<span class="tier-chip tier-${t}"><b>${pool.counts[t]}</b> 种${TIER_NAME[t]}<small>每种 ${CONFIG.copies[t]} 份</small></span>`).join('')}
     </div>
@@ -508,12 +516,13 @@ function showStartModal(onStart) {
       const n = pool.factionCount(f.id);
       return `<button class="fcard" data-id="${f.id}" style="--c:${f.color}">
         <div class="fcard-art" style="background-image:url(${factionArtURL(f.id, 240, 150)})"><b>${f.name}</b></div>
-        <div class="fcard-body"><div class="scope">${f.scope === 'team' ? '加成全体友军' : '加成本阵营棋子'} · 本局 B${n.B} A${n.A}${n.S ? ' S' + n.S : ''}</div>
-          ${f.levels.map((lv, i) => `<div class="lv"><span>${lv}</span>${describeBuff(f.buffs[i])}</div>`).join('')}</div>
+        <div class="fcard-body"><div class="scope">${f.scope === 'team' ? '加成全队' : '加成本阵营'} · 本局 B${n.B} A${n.A}${n.S ? ' S' + n.S : ''}</div>
+          ${f.levels.map((lv, i) => `<div class="lv"><span>${lv}</span>${describeBuff(f.buffs[i])}</div>`).join('')}
+          <div class="sp"><b>4 ${f.special.name}</b>${specialDesc(f)}</div></div>
         <span class="stamp">已选</span>
       </button>`;
     }).join('')}</div>
-    <div class="modal-foot"><span id="sel-hint" class="hint">还没选</span>
+    <div class="modal-foot stick"><span id="sel-hint" class="hint">还没选</span>
       <button id="btn-start" class="btn-primary" disabled><em>开始对局</em></button></div>`, 'wide');
   $$('.fcard').forEach(btn => {
     btn.onclick = () => {
@@ -525,6 +534,13 @@ function showStartModal(onStart) {
       $('#btn-start').disabled = sel.length !== need;
     };
   });
+  // 右上角：档案小卡片，点开看战绩
+  const chip = () => {
+    const b = $('#pf-chip'); if (!b) { document.removeEventListener('profile-closed', chip); return; }
+    const p = STORE.profile(), t = STORE.totals();
+    b.innerHTML = `${avatarHTML(p)}<span><b>${p.name || '你'} <em>Lv.${p.level}</em></b><small>${t.games ? `${t.games} 局 · 前四率 ${Math.round(t.top4 / t.games * 100)}%` : p.title}</small></span>`;
+  };
+  chip(); $('#pf-chip').onclick = () => PROFILE.open(); document.addEventListener('profile-closed', chip);
   $('#btn-start').onclick = () => { closeModal(); onStart(sel.slice()); };
 }
 
@@ -566,43 +582,31 @@ function showStatsModal(st) {
   $('#btn-close').onclick = closeModal;
 }
 
-// 生命曲线（结算用）
-function hpChartSVG() {
-  const hist = game.hpHistory, W = 560, H = 210, P = 30;
-  if (hist.length < 2) return '';
-  const n = hist.length - 1;
-  const x = i => P + (W - P * 1.5) * i / n;
-  const y = v => (H - P) - (H - P * 1.6) * Math.max(0, v) / CONFIG.startHp;
-  const lines = game.players.map(p => {
-    const pts = [];
-    for (let i = 0; i < hist.length; i++) { pts.push([x(i), y(hist[i][p.id])]); if (hist[i][p.id] <= 0) break; }
-    return `<polyline points="${pts.map(q => q.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${AV_COLORS[p.id]}" stroke-width="${p.isHuman ? 3 : 1.4}" opacity="${p.isHuman ? 1 : .5}" stroke-linejoin="round" stroke-linecap="round"/>`;
-  }).join('');
-  const grid = [0, 25, 50, 75, 100].map(v => `<line x1="${P}" x2="${W - P / 2}" y1="${y(v)}" y2="${y(v)}"/><text x="${P - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
-  const xt = hist.map((_, i) => i % 5 === 0 ? `<text x="${x(i)}" y="${H - P + 16}" text-anchor="middle">${i}</text>` : '').join('');
-  return `<svg class="hp-chart" viewBox="0 0 ${W} ${H}">${grid}${xt}${lines}</svg>`;
+// 打完一局：名次 + 档案经验 + 回顾。res 是 STORE.recordMatch 的返回值
+function showGameOver(res) {
+  const rec = res.rec, a = res.after, up = a.level > res.before.level;
+  $('#toast').className = 'hidden';   // 上一条提示（比如战利品）会盖住名次，先收起
+  openModal(`<div class="over">
+    <div class="over-rank" style="--sc:${rankColor(rec.rank)}"><small>最终名次</small><b>${rec.rank}</b><em>${rankWord(rec.rank)}</em></div>
+    <p class="over-sub">撑了 ${rec.round} 个回合 · 最后 ${rec.level} 级</p>
+    <div class="over-xp">${avatarHTML(STORE.profile())}<div><div class="xr"><b>Lv.${a.level}${up ? '<em>升级！</em>' : ''}</b><span>+${rec.xp} 经验 · ${a.xp} / ${a.need}</span></div>
+      <div class="pf-bar"><i style="width:${Math.min(100, a.xp / a.need * 100)}%"></i></div>
+      ${res.newTitles.length ? `<small>解锁称号：${res.newTitles.join('、')}</small>` : ''}</div></div>
+    ${recapHTML(rec)}
+    <div class="modal-foot center"><button id="btn-history" class="btn-ghost">对战记录</button><button id="btn-again" class="btn-primary"><em>再来一局</em></button></div></div>`, 'wide');
+  $('#btn-again').onclick = () => location.reload();
+  $('#btn-history').onclick = () => PROFILE.open('matches');
+  SFX.play(rec.rank <= 4 ? 'win' : 'lose');
 }
 
-function showGameOver() {
-  const h = game.human;
-  const col = h.rank === 1 ? '#ffcf6a' : h.rank <= 4 ? '#cfe1ff' : '#b8ac95';
-  const word = h.rank === 1 ? '登顶' : h.rank <= 4 ? '前四' : '止步';
-  const board = h.lastBoard || h.boardUnits();
-  const mvp = Object.values(game.humanDamage).sort((a, b) => b.dmg - a.dmg).slice(0, 5);
-  const maxD = mvp.length ? mvp[0].dmg : 1;
-  openModal(`<div class="over">
-    <div class="over-rank" style="--sc:${col}"><small>最终名次</small><b>${h.rank}</b><em>${word}</em></div>
-    <p class="over-sub">撑了 ${game.round} 个回合 · 最后 ${h.level} 级</p>
-    <div class="over-grid">
-      <div class="over-box"><h4>生命曲线</h4>${hpChartSVG()}<div class="chart-legend">${game.players.map(p => `<span style="--c:${AV_COLORS[p.id]}" class="${p.isHuman ? 'me' : ''}">${p.name}</span>`).join('')}</div></div>
-      <div class="over-box"><h4>整局输出最高</h4>${mvp.map(m => `<div class="st-row"><span class="mini tier-${m.card.tier}" style="background-image:url(${cardArtURL(m.card, 120, 120)})"></span>
-        <div class="st-bars"><div class="st-name">${m.card.name}</div><div class="st-bar dealt"><i style="width:${m.dmg / maxD * 100}%"></i><span>${fmt(m.dmg)}</span></div></div></div>`).join('') || '<p class="sub">没有数据</p>'}</div>
-    </div>
-    <h4 class="fb-title">最后的阵容</h4>
-    <div class="final-board">${board.map(u => `<div class="fb"><span class="mini tier-${u.card.tier}" style="background-image:url(${cardArtURL(u.card, 120, 120)})"></span><b>${u.card.name}</b><em>${starsText(u.card, u.star)}</em>${u.items.length ? `<div class="fb-items">${u.items.map(id => itemGemHTML(id, 'xs')).join('')}</div>` : ''}</div>`).join('')}</div>
-    <div class="modal-foot center"><button id="btn-again" class="btn-primary"><em>再来一局</em></button></div></div>`, 'wide');
-  $('#btn-again').onclick = () => location.reload();
-  SFX.play(h.rank <= 4 ? 'win' : 'lose');
+// 上次没打完：接着打，还是重开
+function showResumeModal(run, onResume, onNew) {
+  const me = run.players[0];
+  openModal(`<div class="modal-head"><h2>上一局还没打完</h2><p>停在第 ${run.round} 回合的准备阶段 · 生命 ${me.hp} · ${me.level} 级 · ${me.gold} 金</p></div>
+    <div class="final-board">${me.units.filter(u => u[3].type === 'board').map(([id, star]) => { const c = CARD_BY_ID[id]; return c ? `<div class="fb"><span class="mini tier-${c.tier}" style="background-image:url(${cardArtURL(c, 120, 120)})"></span><b>${c.name}</b><em>${starsText(c, star)}</em></div>` : ''; }).join('') || '<p class="sub">场上还没有棋子</p>'}</div>
+    <div class="modal-foot center"><button id="btn-new" class="btn-ghost">放弃，重开一局</button><button id="btn-resume" class="btn-primary"><em>接着打</em></button></div>`);
+  $('#btn-resume').onclick = () => { closeModal(); onResume(); };
+  $('#btn-new').onclick = () => { closeModal(); onNew(); };
 }
 
 // ---------------- 选秀 ----------------

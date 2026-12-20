@@ -447,6 +447,23 @@ function drawToken(g, card, star, sx, sy, o = {}) {
     g.restore();
   }
 
+  // 灼烧：身上窜动的火苗；减速：脚下一圈冰霜
+  if (o.burn) {
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const q = (S.time * 1.6 + i * .27 + (o.seed || 0)) % 1, fx = sx + Math.sin(i * 2.3 + (o.seed || 0)) * r * .7, fy = cy + r * .75 - q * r * 1.3, sz = r * .62 * (1 - q * .6);
+      g.globalAlpha = (1 - q) * .85; g.drawImage(glowSprite(i % 2 ? '#ff7a2d' : '#ffb84a', 32), fx - sz / 2, fy - sz / 2, sz, sz);
+    }
+    g.restore();
+  }
+  if (o.slow) {
+    g.save(); g.translate(sx, sy); g.scale(1, TILT * .55);
+    g.strokeStyle = 'rgba(168,228,255,.9)'; g.lineWidth = 2;
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .3; g.beginPath(); g.moveTo(Math.cos(a) * r * .8, Math.sin(a) * r * .8); g.lineTo(Math.cos(a) * r * 1.25, Math.sin(a) * r * 1.25); g.stroke(); }
+    g.beginPath(); g.arc(0, 0, r * 1.05, 0, Math.PI * 2); g.lineWidth = 1.2; g.stroke();
+    g.restore();
+  }
+
   // 眩晕：头顶转圈的星星
   if (o.stun > 0) {
     for (let i = 0; i < 3; i++) {
@@ -465,7 +482,7 @@ function spawnFx(b) {
     e._seen = true;
     const P = (x, y) => w2s(x, y);
     const lift = tokenR() * 1.08;
-    SFX.play({ slash: 'hit', shot: 'shot', beam: e.color === '#8fd8ff' ? 'zap' : 'crit', puff: 'death', cast: 'cast',
+    SFX.play(e.quiet ? '' : e.sfx || { slash: 'hit', shot: 'shot', beam: e.color === '#8fd8ff' ? 'zap' : 'crit', puff: 'death', cast: 'cast',
       taunt: 'taunt', whirl: 'whirl', dash: 'dash', blink: 'blink', arrow: 'volley', drain: 'drain', curse: 'curse' }[e.type] ||
       (e.type === 'ring' ? (e.color === '#6ee07a' ? 'heal' : e.color === '#ff9b4d' ? 'boom' : 'cast') : ''));
     if (e.type === 'slash') { const [x, y] = P(e.x2, e.y2); burst(x, y - lift, e.color, 5, { speed: 90, life: .3, size: 2.5 }); }
@@ -495,6 +512,18 @@ function spawnFx(b) {
       burst(x, y - lift * .5, '#ffffff', 10, { speed: e.r * S.U * 1.6, life: .3, size: 2.5, kind: 'shard', flat: true });
       S.shake = Math.max(S.shake, 3);
     }
+    else if (e.type === 'nova') {
+      const [x, y] = P(e.x, e.y);
+      burst(x, y - lift * .4, e.color, e.quiet ? 6 : 22, { speed: e.r * S.U * 2.2, life: .5, size: 3.2, flat: true });
+      S.shake = Math.max(S.shake, e.shake || 0);
+    }
+    else if (e.type === 'pillar') {
+      const [x, y] = P(e.x, e.y);
+      burst(x, y - lift * .6, e.color, 18, { angle: -Math.PI / 2, spread: 1.6, speed: 150, life: .6, size: 3.2 });
+      S.shake = Math.max(S.shake, e.shake || 1.5);
+    }
+    else if (e.type === 'wave') S.shake = Math.max(S.shake, e.shake || 4);
+    else if (e.type === 'lance') { const [x, y] = P(e.x1, e.y1); burst(x, y - lift, e.color, 14, { speed: 130, life: .4, size: 3 }); S.shake = Math.max(S.shake, 3); }
     else if (e.type === 'dash') {
       const [x, y] = P(e.x2, e.y2);
       burst(x, y, '#d9c7a8', 16, { speed: 110, life: .5, size: 3.5, flat: true, kind: 'shard', grav: 120 });
@@ -633,6 +662,68 @@ function drawFx(g, b) {
         g.moveTo(tx + L, ty - lift - L * .8); g.lineTo(tx - L, ty - lift + L * .8); g.stroke();
       }
       g.globalAlpha = 1;
+    } else if (e.type === 'nova') {
+      // 冲击环：自爆、碎盾、冻结、溅射都用它，靠颜色和大小区分
+      const [x, y] = w2s(e.x, e.y), R = e.r * S.U * (.3 + .7 * Math.sqrt(p));
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = (1 - p) * .35; const s = R * 2.2;
+      g.drawImage(glowSprite(e.color, 64), x - s / 2, y - s * TILT / 2, s, s * TILT);
+      g.globalAlpha = (1 - p) * .95; g.strokeStyle = e.color; g.lineWidth = 2 + 6 * (1 - p);
+      g.beginPath(); g.ellipse(x, y, R, R * TILT, 0, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1.2; g.stroke();
+      g.globalAlpha = 1;
+    } else if (e.type === 'pillar') {
+      // 光柱：复苏、审判、召唤；bolt = 落雷，画成折线
+      const [x, y] = w2s(e.x, e.y), k = p < .25 ? p / .25 : 1 - (p - .25) / .75, W = S.U * .42 * k, top = y - S.U * 7;
+      g.globalCompositeOperation = 'lighter';
+      if (e.bolt) {
+        g.globalAlpha = k;
+        const pts = [[x + (Math.random() - .5) * 30, top]];
+        for (let i = 1; i < 8; i++) pts.push([x + (Math.random() - .5) * 26, top + (y - lift - top) * i / 8]);
+        pts.push([x, y - lift * .6]);
+        for (const [lw, col] of [[10, hexA(e.color, .25)], [4, hexA(e.color, .85)], [1.6, '#ffffff']]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); }
+      } else {
+        const gr = g.createLinearGradient(x - W, 0, x + W, 0);
+        gr.addColorStop(0, hexA(e.color, 0)); gr.addColorStop(.5, hexA(e.color, .75 * k)); gr.addColorStop(1, hexA(e.color, 0));
+        g.fillStyle = gr; g.fillRect(x - W, top, W * 2, y - top);
+        g.globalAlpha = k; g.strokeStyle = e.color; g.lineWidth = 2.5;
+        g.beginPath(); g.ellipse(x, y, S.U * .6 * (1.3 - k * .3), S.U * .6 * TILT * .7, 0, 0, Math.PI * 2); g.stroke();
+      }
+      g.globalAlpha = 1;
+    } else if (e.type === 'meteor') {
+      // 流星：前 40% 时间从右上方落下，之后炸开
+      const [x, y] = w2s(e.x, e.y), fall = .4;
+      g.globalCompositeOperation = 'lighter';
+      if (p < fall) {
+        const q = p / fall, sx = x + S.U * 4 * (1 - q), sy = y - S.U * 6.5 * (1 - q), s = S.U * .9;
+        const tg = g.createLinearGradient(sx + S.U * 1.6, sy - S.U * 2.6, sx, sy);
+        tg.addColorStop(0, hexA(e.color, 0)); tg.addColorStop(1, hexA(e.color, .9));
+        g.strokeStyle = tg; g.lineWidth = S.U * .22; g.beginPath(); g.moveTo(sx + S.U * 1.6, sy - S.U * 2.6); g.lineTo(sx, sy); g.stroke();
+        g.drawImage(glowSprite('#ffffff', 64), sx - s / 2, sy - s / 2, s, s); g.drawImage(glowSprite(e.color, 64), sx - s, sy - s, s * 2, s * 2);
+      } else {
+        if (!e._hit) { e._hit = true; burst(x, y, e.color, 34, { speed: e.r * S.U * 2.6, life: .7, size: 4, flat: true }); burst(x, y, '#fff3cf', 16, { speed: 170, life: .6, size: 3.5, kind: 'shard', grav: 320, up: 130 }); S.shake = Math.max(S.shake, 5); }
+        const q = (p - fall) / (1 - fall), R = e.r * S.U * (.35 + .65 * Math.sqrt(q)), s = R * 2.4;
+        g.globalAlpha = (1 - q) * .6; g.drawImage(glowSprite(e.color, 64), x - s / 2, y - s * TILT / 2, s, s * TILT);
+        g.globalAlpha = 1 - q; g.strokeStyle = e.color; g.lineWidth = 2 + 7 * (1 - q); g.beginPath(); g.ellipse(x, y, R, R * TILT, 0, 0, Math.PI * 2); g.stroke();
+      }
+      g.globalAlpha = 1;
+    } else if (e.type === 'wave') {
+      // 席卷全场的火浪 / 海浪：从施法者一侧推到另一侧
+      const [x0] = w2s(0, 0), [x1] = w2s(WORLD_W, 0), from = e.dir < 0 ? WORLD_H : 0, [, y] = w2s(0, from + e.dir * WORLD_H * p);
+      const k = Math.min(1, p * 5) * (1 - Math.max(0, p - .75) / .25), D = -e.dir * S.U * 2.2 * TILT;
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = k;
+      const crest = off => { g.beginPath(); for (let i = 0; i <= 24; i++) { const x = x0 + (x1 - x0) * i / 24, yy = y + off + Math.sin(i * .9 + S.time * 9) * S.U * .13; i ? g.lineTo(x, yy) : g.moveTo(x, yy); } };
+      crest(0); g.lineTo(x1, y + D); g.lineTo(x0, y + D); g.closePath();
+      const gr = g.createLinearGradient(0, y, 0, y + D); gr.addColorStop(0, hexA(e.color, .6)); gr.addColorStop(1, hexA(e.color, 0));
+      g.fillStyle = gr; g.fill();
+      crest(0); g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke(); crest(-e.dir * 6); g.strokeStyle = e.color; g.lineWidth = 6; g.stroke();
+      g.globalAlpha = 1;
+    } else if (e.type === 'lance') {
+      // 贯日：一道瞬间亮起又变细的光矢
+      const [x1, y1] = w2s(e.x1, e.y1), [x2, y2] = w2s(e.x2, e.y2);
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - p;
+      for (const [lw, col] of [[S.U * .5 * (1 - p), hexA(e.color, .3)], [S.U * .2 * (1 - p), hexA(e.color, .9)], [2, '#ffffff']]) { g.strokeStyle = col; g.lineWidth = Math.max(1, lw); g.beginPath(); g.moveTo(x1, y1 - lift); g.lineTo(x2, y2 - lift); g.stroke(); }
+      g.globalAlpha = 1;
     } else if (e.type === 'arrow') {
       // 多重射击：金色箭矢（比普攻更粗，带箭头）
       const [x1, y1] = w2s(e.x1, e.y1), [x2, y2] = w2s(e.x2, e.y2);
@@ -700,7 +791,7 @@ function drawTexts(g, b) {
       const size = Math.round(S.U * (crit ? .42 : .3) * pop);
       g.font = `700 ${size}px ${DISPLAY}`;
       g.lineWidth = 4; g.strokeStyle = 'rgba(8,6,12,.95)'; g.strokeText(txt, x, y);
-      g.fillStyle = heal ? '#7df0a0' : crit ? '#ffb347' : t.color === '#7fd0ff' ? '#9fd8ff' : '#fff6e6';
+      g.fillStyle = heal ? '#7df0a0' : crit ? '#ffb347' : t.color === '#7fd0ff' ? '#9fd8ff' : t.color === '#ff9b4d' ? '#ffb072' : '#fff6e6';
       g.fillText(txt, x, y);
     }
   }
@@ -863,7 +954,7 @@ function sceneFrame(dt) {
       drawToken(g, u.card, u.star, x, y, {
         team: u.side, hp: u.hp / u.maxHp, maxHp: u.maxHp, mana: u.card.mana === Infinity ? null : u.mana / u.card.mana,
         shield: (u.shield + u.tempShield) / u.maxHp, flash: u.flash, stun: u.stun, items: u.items, seed: u.x * 7, hover: u === S.hoverUnit,
-        taunted: u.tauntT > 0, shred: u.shredT > 0,
+        taunted: u.tauntT > 0, shred: u.shredT > 0, burn: u.burnT > 0, slow: u.slowT > 0,
       });
     }
   } else if (h) {

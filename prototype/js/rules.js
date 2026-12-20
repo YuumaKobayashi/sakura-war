@@ -136,14 +136,15 @@ const RULES = (() => {
       html: () => `
         <p class="rb-lead">每张牌有 <b>1 个阵营</b>和 <b>1–2 个职业</b>。场上同一阵营或职业的棋子凑到 <b>2 / 4 / 6</b> 个，依次触发更强的效果。</p>
         <ul class="rb-list">
+          <li><b>2 个</b>只加属性；<b>4 个</b>属性更高，并解锁这个羁绊的<b>专属特效</b>；<b>6 个</b>特效变强。</li>
           <li>只数<b>不同名</b>的棋子：同一张牌摆两个只算一次。</li>
-          <li>大多数羁绊只加成带有它的棋子；<b>${teamTraits}</b> 加成全队。</li>
-          <li>对局中，右侧“羁绊”栏会显示当前进度，鼠标悬停可以看具体数值。</li>
+          <li>属性大多只加给带有它的棋子；<b>${teamTraits}</b> 的属性加给全队。特效只由带有它的棋子触发。</li>
+          <li>对局中，右侧“羁绊”栏会显示当前进度，鼠标悬停可以看具体数值。名字变金色就是特效已解锁。</li>
         </ul>
-        <div class="rb-traits">
-          <div><h5>阵营 ${FACTIONS.length}</h5>${FACTIONS.map(f => `<span style="--c:${f.color}">${iconSVG(f.id)}${f.name}<small>${traitDir(f.id)}</small></span>`).join('')}</div>
-          <div><h5>职业 ${CLASSES.length}</h5>${CLASSES.map(c => `<span style="--c:#cfc6d8">${iconSVG(c.id)}${c.name}<small>${traitDir(c.id)}</small></span>`).join('')}</div>
-        </div>`,
+        <p class="rb-note">下面带斜杠的数字，前一个是 4 个时的效果，后一个是 6 个时的效果。</p>
+        ${[['阵营', FACTIONS], ['职业', CLASSES]].map(([n, list]) => `<h4>${n} ${list.length}</h4><div class="rb-sp">${list.map(t => `<div class="row">
+          <span class="cls" style="--c:${t.type === 'faction' ? t.color : '#cfc6d8'}">${iconSVG(t.id)}${t.name}</span>
+          <span class="sk"><b>${t.special.name}</b>${specialDesc(t)}<small>属性：${traitDir(t.id)}</small></span></div>`).join('')}</div>`).join('')}`,
     },
     {
       key: '战斗', title: '战斗与扣血',
@@ -167,7 +168,25 @@ const RULES = (() => {
         <p class="rb-lead">法力满了自动放技能。技能由棋子的<b>第一个职业</b>决定，每个职业有两种，具体是哪种看牌（鼠标悬停棋子可以看）。<br>数值随费用和星级提高，技能强度加成也算。</p>
         <div class="rb-skilltab">${CLASSES.map(c => `<div class="row"><span class="cls">${iconSVG(c.id)}${c.name}</span>${c.skills.map(id =>
           `<span class="sk"><b>${SKILLS[id].name}</b>${SKILL_BRIEF[id]}</span>`).join('')}</div>`).join('')}</div>
-        <p class="rb-note">新状态：<b>嘲讽</b>——被嘲讽的棋子只能打嘲讽者，头上有红色怒纹；<b>破甲</b>——被诅咒的棋子护甲魔抗下降，血条旁有一枚裂开的紫盾。</p>`,
+        <p>传说（S）卡和一部分珍品（A）卡有自己的<b>专属技能</b>，见下一页。</p>
+        <h4>状态</h4>
+        <ul class="rb-list">
+          <li><b>眩晕</b>：不能行动，头顶转星星。</li>
+          <li><b>嘲讽</b>：只能打嘲讽者，头上有红色怒纹。</li>
+          <li><b>破甲</b>：护甲和魔抗下降，血条旁有一枚裂开的紫盾。</li>
+          <li><b>灼烧</b>：每秒按最大生命掉血，受到的治疗减半，身上冒火。</li>
+          <li><b>减速</b>：攻速降低，脚下结霜。</li>
+        </ul>`,
+    },
+    {
+      key: '传说', title: '有名字的牌，有自己的技能',
+      html: () => {
+        const list = tier => CARDS.filter(c => c.tier === tier && SKILLS[c.skill].sig).sort((a, b) => FACTIONS.findIndex(f => f.id === a.faction) - FACTIONS.findIndex(f => f.id === b.faction));
+        const rows = tier => `<div class="rb-sp">${list(tier).map(c => `<div class="row"><span class="cls" style="--c:${cardColor(c)}">${iconSVG(c.faction)}${TRAITS[c.faction].name}</span>
+          <span class="sk"><b>${c.name} · ${SKILLS[c.skill].name}</b>${SKILLS[c.skill].desc(skillValue(c, 1))}<small>${c.cost} 金 · ${c.classes.map(k => TRAITS[k].name).join('、')}</small></span></div>`).join('')}</div>`;
+        return `<p class="rb-lead">每个阵营有 1 张传说卡和 2 张签名珍品卡，它们的技能别的牌都没有。每局只会出现其中一部分。</p>
+          <h4>传说（S）</h4>${rows('S')}<h4>签名珍品（A）</h4>${rows('A')}<p class="rb-note">数值是 1 星、没有技能强度加成时的。</p>`;
+      },
     },
     {
       key: '装备', title: '野怪与装备',
@@ -200,9 +219,10 @@ const RULES = (() => {
           <tr><td>开始战斗</td><td>${kbd('空格')} 或点右上角按钮；战斗中再按一次先跳过开场动画，再按跳过战斗</td></tr>
           <tr><td>查看详情</td><td>鼠标悬停在棋子、卡牌、羁绊、装备、对手上</td></tr>
           <tr><td>战斗统计</td><td>右侧“上一场战斗统计”：每个棋子的输出、承伤、治疗</td></tr>
+          <tr><td>个人档案</td><td>顶栏的人像按钮：战绩、等级、称号、存档备份</td></tr>
           <tr><td>音效</td><td>${kbd('M')} 或顶栏的喇叭按钮</td></tr>
         </table>
-        <p class="rb-note">随时可以点顶栏的“规则”重新打开本页，打开期间计时暂停。</p>`,
+        <p class="rb-note">随时可以点顶栏的“规则”重新打开本页，打开期间计时暂停。<br>每个准备阶段都会自动保存。误关网页也不怕，再打开可以接着打。</p>`,
     },
   ];
 
@@ -211,7 +231,7 @@ const RULES = (() => {
   function render() {
     const p = PAGES[page], last = page === PAGES.length - 1;
     layer.querySelector('.rb-nav').innerHTML = PAGES.map((q, i) =>
-      `<button class="${i === page ? 'on' : ''}" data-i="${i}"><em>${'一二三四五六七八九'[i]}</em>${q.key}</button>`).join('');
+      `<button class="${i === page ? 'on' : ''}" data-i="${i}"><em>${'一二三四五六七八九十'[i]}</em>${q.key}</button>`).join('');
     layer.querySelector('.rb-body').innerHTML = `<h3>${p.title}</h3>${p.html()}`;
     layer.querySelector('.rb-count').textContent = `${page + 1} / ${PAGES.length}`;
     layer.querySelector('.rb-prev').disabled = page === 0;
@@ -237,7 +257,7 @@ const RULES = (() => {
   function open(done = null) {
     if (layer) return;
     onDone = done; page = 0;
-    if (!done && game && game.update) { pausedUpdate = game.update; game.update = () => {}; }   // 对局中打开：暂停
+    if (!done) { pausedUpdate = true; pauseGame(); }   // 对局中打开：暂停
     hideTip();
     layer = document.createElement('div');
     layer.id = 'rules';
@@ -261,7 +281,7 @@ const RULES = (() => {
     if (!layer) return;
     layer.remove(); layer = null;
     window.removeEventListener('keydown', onKey, true);
-    if (pausedUpdate) { delete game.update; pausedUpdate = null; }
+    if (pausedUpdate) { resumeGame(); pausedUpdate = null; }
     const f = onDone; onDone = null;
     if (f) f();
   }

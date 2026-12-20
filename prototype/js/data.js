@@ -39,6 +39,8 @@ function makeRand(fn) {
 }
 const Rand = makeRand(Math.random);
 
+const GAME_VERSION = '0.5.0';   // 写进对战记录和续局存档；卡牌或规则大改时记得加
+
 // ---------------- 全局配置（数值都可以在这里调） ----------------
 const CONFIG = {
   tierTotals: { B: 366, A: 72, S: 10 },          // 总卡池
@@ -103,43 +105,43 @@ function describeBuff(b) {
 
 // 阵营：每张牌 1 个
 const FACTIONS = [
-  { id: 'fire',    name: '烈焰', color: '#c4452d', buffs: [{ atkPct: .15 }, { atkPct: .35 }, { atkPct: .6 }] },
-  { id: 'frost',   name: '寒霜', color: '#4e8fb3', buffs: [{ armor: 20, mr: 20 }, { armor: 45, mr: 45 }, { armor: 80, mr: 80 }] },
-  { id: 'thunder', name: '雷霆', color: '#c99a1c', buffs: [{ asPct: .15 }, { asPct: .35 }, { asPct: .6 }] },
-  { id: 'forest',  name: '森林', color: '#4a8650', buffs: [{ hpPct: .15 }, { hpPct: .3 }, { hpPct: .5 }] },
+  { id: 'fire',    name: '烈焰', color: '#c4452d', buffs: [{ atkPct: .15 }, { atkPct: .35 }, { atkPct: .65 }] },
+  { id: 'frost',   name: '寒霜', color: '#4e8fb3', buffs: [{ armor: 20, mr: 20 }, { armor: 28, mr: 28 }, { armor: 50, mr: 50 }] },
+  { id: 'thunder', name: '雷霆', color: '#c99a1c', buffs: [{ asPct: .15 }, { asPct: .38 }, { asPct: .6 }] },
+  { id: 'forest',  name: '森林', color: '#4a8650', buffs: [{ hpPct: .15 }, { hpPct: .25 }, { hpPct: .45 }] },
   { id: 'mech',    name: '机械', color: '#6e7479', buffs: [{ shield: 150 }, { shield: 300 }, { shield: 550 }] },
-  { id: 'shadow',  name: '暗影', color: '#6b4f98', buffs: [{ crit: .15 }, { crit: .3 }, { crit: .5 }] },
-  { id: 'holy',    name: '圣光', color: '#b99b55', buffs: [{ lifesteal: .12 }, { lifesteal: .25 }, { lifesteal: .4 }] },
-  { id: 'ocean',   name: '深海', color: '#2e5d96', buffs: [{ regenPct: .015 }, { regenPct: .03 }, { regenPct: .05 }] },
-  { id: 'desert',  name: '黄沙', color: '#ad6d34', buffs: [{ spellPct: .2 }, { spellPct: .45 }, { spellPct: .8 }] },
+  { id: 'shadow',  name: '暗影', color: '#6b4f98', buffs: [{ crit: .15 }, { crit: .3 }, { crit: .6 }] },
+  { id: 'holy',    name: '圣光', color: '#b99b55', buffs: [{ lifesteal: .15 }, { lifesteal: .45 }, { lifesteal: .7 }] },
+  { id: 'ocean',   name: '深海', color: '#2e5d96', buffs: [{ regenPct: .015 }, { regenPct: .03 }, { regenPct: .06 }] },
+  { id: 'desert',  name: '黄沙', color: '#ad6d34', buffs: [{ spellPct: .2 }, { spellPct: .5 }, { spellPct: .8 }] },
   { id: 'star',    name: '星辰', color: '#b0477c', scope: 'team',
-    buffs: [{ atkPct: .06, hpPct: .06 }, { atkPct: .14, hpPct: .14 }, { atkPct: .25, hpPct: .25 }] },
+    buffs: [{ atkPct: .06, hpPct: .06 }, { atkPct: .11, hpPct: .11 }, { atkPct: .17, hpPct: .17 }] },
 ];
 
 // 职业：每张牌 1~2 个；第一个职业决定基础属性和技能
 const CLASSES = [
-  { id: 'guard', name: '守卫', scope: 'team', buffs: [{ armor: 15 }, { armor: 35 }, { armor: 60 }],
+  { id: 'guard', name: '守卫', scope: 'team', buffs: [{ armor: 15 }, { armor: 40 }, { armor: 105 }],
     base: { hp: 680, atk: 63, as: 0.6, range: 1, armor: 40, mr: 30, mana: 100 },
     skills: ['taunt', 'shield'], nouns: ['盾卫', '守望者', '铁壁', '哨兵'] },
   { id: 'brawler', name: '斗士', buffs: [{ hpPct: .2 }, { hpPct: .45 }, { hpPct: .8 }],
     base: { hp: 720, atk: 82, as: 0.65, range: 1, armor: 25, mr: 25, mana: 80 },
     skills: ['whirl', 'buff'], nouns: ['蛮兵', '拳师', '狂战士', '角斗士'] },
-  { id: 'knight', name: '骑士', buffs: [{ shield: 200 }, { shield: 400 }, { shield: 700 }],
+  { id: 'knight', name: '骑士', buffs: [{ shield: 200 }, { shield: 500 }, { shield: 1050 }],
     base: { hp: 680, atk: 78, as: 0.65, range: 1, armor: 35, mr: 25, mana: 90 },
     skills: ['charge', 'stun'], nouns: ['骑士', '枪骑', '游骑', '重骑'] },
-  { id: 'assassin', name: '刺客', buffs: [{ crit: .2, atkPct: .1 }, { crit: .35, atkPct: .2 }, { crit: .5, atkPct: .35 }],
+  { id: 'assassin', name: '刺客', buffs: [{ crit: .2, atkPct: .1 }, { crit: .25, atkPct: .12 }, { crit: .45, atkPct: .3 }],
     base: { hp: 500, atk: 93, as: 0.75, range: 1, armor: 20, mr: 20, mana: 60 },
     skills: ['ambush', 'nuke'], nouns: ['刺客', '影刃', '猎手', '夜行者'] },
-  { id: 'marksman', name: '射手', buffs: [{ asPct: .2 }, { asPct: .45 }, { asPct: .8 }],
+  { id: 'marksman', name: '射手', buffs: [{ asPct: .2 }, { asPct: .4 }, { asPct: .75 }],
     base: { hp: 460, atk: 87, as: 0.75, range: 4, armor: 15, mr: 15, mana: 80 },
     skills: ['volley', 'buff'], nouns: ['弓手', '枪手', '游侠', '神射手'] },
-  { id: 'mage', name: '法师', buffs: [{ spellPct: .25 }, { spellPct: .55 }, { spellPct: .9 }],
+  { id: 'mage', name: '法师', buffs: [{ spellPct: .25 }, { spellPct: .65 }, { spellPct: 1 }],
     base: { hp: 450, atk: 57, as: 0.6, range: 3, armor: 15, mr: 25, mana: 60 },
     skills: ['aoe', 'chain'], nouns: ['法师', '咒术师', '元素使', '学者'] },
-  { id: 'priest', name: '祭司', scope: 'team', buffs: [{ regenPct: .01 }, { regenPct: .02 }, { regenPct: .035 }],
+  { id: 'priest', name: '祭司', scope: 'team', buffs: [{ regenPct: .01 }, { regenPct: .022 }, { regenPct: .04 }],
     base: { hp: 540, atk: 56, as: 0.6, range: 3, armor: 20, mr: 25, mana: 70 },
     skills: ['heal', 'mass'], nouns: ['祭司', '医者', '僧侣', '圣歌者'] },
-  { id: 'warlock', name: '术士', buffs: [{ manaStart: 25 }, { manaStart: 45 }, { manaStart: 70 }],
+  { id: 'warlock', name: '术士', buffs: [{ manaStart: 25 }, { manaStart: 36 }, { manaStart: 48 }],
     base: { hp: 480, atk: 60, as: 0.6, range: 3, armor: 15, mr: 20, mana: 70 },
     skills: ['drain', 'curse'], nouns: ['术士', '巫师', '秘术师', '召唤师'] },
 ];
@@ -149,9 +151,61 @@ for (const c of CLASSES) { c.type = 'class'; c.scope = c.scope || 'self'; c.leve
 const TRAITS = {};
 for (const t of [...FACTIONS, ...CLASSES]) TRAITS[t.id] = t;
 
-function traitDesc(t) {
-  const who = t.scope === 'team' ? '作用于全体友军' : `作用于${t.name}成员`;
-  return who + '\n' + t.levels.map((n, i) => `(${n}) ${describeBuff(t.buffs[i])}`).join('\n');
+// ---------------- 羁绊特效 ----------------
+// 2 个只加属性；4 个解锁特效；6 个特效变强（v 里的两个数分别是 4 档和 6 档）。
+// text 里的 {x} 会换成 v.x；num 里列出的按原数显示，其余按百分比显示。
+// team: true 的特效属于整支队伍，其余的挂在羁绊成员身上（battle.js 里的 u.tx）。
+const SPECIALS = {
+  fire:     { key: 'burn', name: '灼烧', v: { pct: [.015, .035] },
+              text: '烈焰成员的普攻和技能会点燃敌人：每秒损失 {pct} 最大生命，受到的治疗减半，持续 3 秒' },
+  frost:    { key: 'chill', name: '冰封', v: { slow: [.15, .25] },
+              text: '敌人普攻寒霜成员时会被冻伤：攻速降低 {slow}，持续 2 秒' },
+  thunder:  { key: 'spark', name: '静电', v: { n: [4, 3], k: [.7, 1] }, num: ['n'],
+              text: '雷霆成员每第 {n} 次普攻放出闪电，对目标和附近 2 个敌人造成 {k} 攻击力的魔法伤害' },
+  forest:   { key: 'regrow', name: '新生', v: { pct: [.2, .4] },
+              text: '森林成员生命首次低于一半时，在 3 秒内回复 {pct} 最大生命' },
+  mech:     { key: 'boom', name: '自爆', v: { pct: [.25, .45] },
+              text: '机械成员阵亡时爆炸，对周围敌人造成自身 {pct} 最大生命的魔法伤害' },
+  shadow:   { key: 'execute', name: '斩杀', v: { hp: [.15, .3] },
+              text: '暗影成员命中后，目标生命低于 {hp} 就直接斩杀' },
+  holy:     { key: 'overheal', name: '圣佑', v: { cap: [.3, .6] },
+              text: '圣光成员满血后多出来的治疗变成护盾，最多 {cap} 最大生命' },
+  ocean:    { key: 'tide', name: '潮汐', v: { mana: [20, 40] }, num: ['mana'],
+              text: '每 4 秒涨潮一次，深海成员回复 {mana} 点法力' },
+  desert:   { key: 'echo', name: '回响', v: { p: [.4, .65] },
+              text: '黄沙成员放技能后，有 {p} 概率立刻再放一次' },
+  star:     { key: 'meteor', name: '流星', team: true, v: { k: [.5, .8] },
+              text: '每 6 秒一颗流星砸向敌人最密的地方，造成全体星辰成员攻击力之和 {k} 的魔法伤害' },
+  guard:    { key: 'protect', name: '援护', v: { k: [.3, .6] },
+              text: '守卫成员替身边的友军承担 {k} 的伤害，自己只受其中一半' },
+  brawler:  { key: 'rage', name: '血怒', v: { k: [.4, .8] },
+              text: '斗士成员伤得越重打得越狠，攻击力最多提高 {k}' },
+  knight:   { key: 'shock', name: '碎盾', v: { dur: [1.75, 2.5] }, num: ['dur'],
+              text: '骑士成员的开局护盾被打破时，眩晕周围敌人 {dur} 秒' },
+  assassin: { key: 'chase', name: '追魂', v: { mana: [15, 50] }, num: ['mana'],
+              text: '刺客成员击杀后立刻闪到生命最少的敌人身后，并回复 {mana} 点法力' },
+  marksman: { key: 'pierce', name: '分裂箭', v: { k: [.3, .55] },
+              text: '射手成员普攻时，额外向另一个敌人射出 {k} 伤害的箭' },
+  mage:     { key: 'surge', name: '奥涌', v: { sp: [.1, .16] },
+              text: '每有一名法师成员放技能，全体法师成员的技能强度提高 {sp}，持续整场' },
+  priest:   { key: 'revive', name: '复苏', team: true, v: { n: [2, 4], pct: [.4, .6] }, num: ['n'],
+              text: '每场战斗最先阵亡的 {n} 名友军，以 {pct} 生命复活' },
+  warlock:  { key: 'harvest', name: '收魂', v: { mana: [10, 13], heal: [.03, .06] }, num: ['mana'],
+              text: '每有一个棋子阵亡（不分敌我），术士成员回复 {mana} 点法力和 {heal} 生命' },
+};
+for (const id in SPECIALS) TRAITS[id].special = SPECIALS[id];
+// lvl：羁绊档位（1 = 4 个，2 = 6 个）；不传则把两档都写出来
+function specialDesc(t, lvl = 0) {
+  const s = t.special;
+  return s.text.replace(/\{(\w+)\}/g, (_, k) => {
+    const f = x => (s.num || []).includes(k) ? String(x) : +(x * 100).toFixed(1) + '%';
+    const [a, b] = s.v[k];
+    return lvl ? f(s.v[k][lvl - 1]) : a === b ? f(a) : `${f(a)} / ${f(b)}`;
+  });
+}
+function specialAt(t, lvl) {
+  if (lvl < 1) return null;
+  return Object.fromEntries(Object.entries(t.special.v).map(([k, a]) => [k, a[lvl - 1]]));
 }
 
 // ---------------- 技能模板 ----------------
@@ -191,19 +245,70 @@ const SKILLS = {
   curse:  { name: '衰朽诅咒', base: 140, radius: 1.35, shred: 30, dur: 5, kind: 'magic',
             desc: v => `对目标及其周围敌人造成 ${v} 点魔法伤害，并使其护甲和魔抗 −30，持续 5 秒` },
 };
+
+// ---------------- 专属技能（S 卡全部，A 卡每个阵营两张） ----------------
+// tpl 是套用的模板（见 battle.js 的 cast），其余字段覆盖模板参数。
+// 命中附带效果：burn 每秒最大生命百分比 / slow 减攻速 / shred 减双抗 / stunT 眩晕 / knock 击退 / manaBurn 扣法力
+const SIGNATURES = {
+  // S 卡
+  S001: { name: '九霄雷君', skill: { tpl: 'storm', name: '天罚', base: 148, bolts: 7, desc: v => `落下 7 道天雷，每道随机劈中一个敌人，造成 ${v} 点魔法伤害` } },
+  S002: { name: '焚城凰将', skill: { tpl: 'inferno', name: '天火焚城', base: 110, burn: .03, burnT: 4, desc: v => `点燃整片战场：对所有敌人造成 ${v} 点魔法伤害，并灼烧 4 秒（每秒 3% 最大生命）` } },
+  S003: { name: '坠星舞者', skill: { tpl: 'starfall', name: '群星坠落', base: 260, radius: 2, stunT: 1, desc: v => `陨星砸向敌人最密的地方，对 2 格内的敌人造成 ${v} 点魔法伤害并眩晕 1 秒` } },
+  S004: { name: '曦光审判者', skill: { tpl: 'judge', name: '终末审判', base: 560, share: .25, desc: v => `审判生命最多的敌人，造成 ${v} 点魔法伤害，并为每个友军回复伤害的 25%` } },
+  S005: { name: '无面夜主', skill: { tpl: 'drain', name: '噬魂之夜', base: 175, targets: 4, shred: 25, dur: 5, desc: v => `同时汲取最近 4 个敌人各 ${v} 点生命，并使其护甲和魔抗 −25，持续 5 秒` } },
+  S006: { name: '天工巨像', skill: { tpl: 'overload', name: '过载炮击', base: 240, dur: 6, as: .7, splash: .6, radius: 1.3, kind: 'shield', desc: v => `获得 ${v} 点护盾；6 秒内攻速 +70%，普攻对目标周围造成 60% 溅射伤害` } },
+  S007: { name: '沧渊海皇', skill: { tpl: 'tsunami', name: '怒海狂涛', base: 112, knock: 1.2, manaBurn: 25, desc: v => `巨浪席卷全场：所有敌人受到 ${v} 点魔法伤害，被击退并失去 25 点法力` } },
+  S008: { name: '凛冬魔女', skill: { tpl: 'freeze', name: '绝对零度', base: 290, radius: 2.2, stunT: 1.75, desc: v => `冻结 2 格内的所有敌人 1.75 秒，并造成 ${v} 点魔法伤害` } },
+  S009: { name: '万木古王', skill: { tpl: 'bloom', name: '万木同春', base: 130, shieldK: .7, dur: 4, kind: 'heal', desc: v => `为全体友军回复 ${v} 点生命，并附上 70% 数值的护盾，持续 4 秒` } },
+  S010: { name: '流沙法老', skill: { tpl: 'summon', name: '沙俑大军', base: 560, count: 2, kind: 'self', desc: v => `召唤 2 个沙俑助战，每个有 ${v} 点生命（沙俑存活不计入扣血）` } },
+  // A 卡
+  A019: { name: '燎原箭姬', skill: { tpl: 'volley', name: '火雨', base: 140, targets: 4, burn: .02, desc: v => `向 4 个敌人各射一支火箭，每箭 ${v} 点物理伤害，并灼烧 3 秒` } },
+  A060: { name: '熔心贤者', skill: { tpl: 'aoe', name: '熔岩喷发', base: 175, radius: 1.9, burn: .02, desc: v => `岩浆在大范围内喷发，造成 ${v} 点魔法伤害，并灼烧 3 秒` } },
+  A070: { name: '霜语者', skill: { tpl: 'chain', name: '冰川连锁', slow: .35, desc: v => `寒冰在敌人之间弹 4 次，首跳 ${v} 点魔法伤害，命中者攻速 −35%，持续 3 秒` } },
+  A030: { name: '雪原狂狼', skill: { tpl: 'whirl', name: '暴雪旋斩', radius: 1.6, slow: .35, desc: v => `旋斩身边敌人，造成 ${v} 点物理伤害并回血，命中者攻速 −35%，持续 3 秒` } },
+  A035: { name: '奔雷骑将', skill: { tpl: 'charge', name: '雷霆突刺', splash: { r: 1.5, k: .6 }, desc: v => `冲向攻击力最高的敌人，造成 ${v} 点物理伤害并眩晕 1.25 秒，周围敌人受到 60% 伤害` } },
+  A024: { name: '雷壁将军', skill: { tpl: 'shield', name: '雷盾', nova: { r: 1.5, stun: .9 }, desc: v => `获得 ${v} 点护盾，持续 4 秒，同时震晕身边的敌人 0.9 秒` } },
+  A006: { name: '荆棘守林人', skill: { tpl: 'stun', name: '缠根', base: 85, targets: 3, desc: v => `藤蔓缠住 3 个敌人，各造成 ${v} 点魔法伤害并定身 1.5 秒` } },
+  A067: { name: '百草医仙', skill: { tpl: 'mass', name: '回春', base: 125, cleanse: true, desc: v => `为全体友军回复 ${v} 点生命，并清除眩晕、灼烧、减速和破甲` } },
+  A022: { name: '铁壁七号', skill: { tpl: 'taunt', name: '磁力牵引', radius: 3, pull: true, desc: v => `把 3 格内的敌人吸到身边，逼它们攻击自己 3 秒，并获得 ${v} 点护盾` } },
+  A066: { name: '断流者', skill: { tpl: 'nuke', name: '电路切断', manaBurn: 60, desc: v => `对目标造成 ${v} 点魔法伤害，并抽掉它 60 点法力` } },
+  A058: { name: '月影双刃', skill: { tpl: 'ambush', name: '月落', base: 125, recast: 2, desc: v => `闪到生命最少的敌人身后，造成 ${v} 点物理伤害，残血翻倍；击杀后立刻再次出手，最多连斩 3 次` } },
+  A008: { name: '噬影巫女', skill: { tpl: 'drain', name: '影缚', base: 104, targets: 2, shred: 25, dur: 5, desc: v => `汲取 2 个敌人各 ${v} 点生命，并使其护甲和魔抗 −25，持续 5 秒` } },
+  A018: { name: '破晓神射', skill: { tpl: 'line', name: '贯日', base: 225, kind: 'phys', desc: v => `射出贯穿全场的光矢，对一条直线上的所有敌人造成 ${v} 点物理伤害` } },
+  A047: { name: '晨星圣女', skill: { tpl: 'heal', name: '圣愈之环', base: 175, targets: 3, desc: v => `为生命比例最低的 3 个友军各回复 ${v} 点生命` } },
+  A046: { name: '溺海歌者', skill: { tpl: 'aoe', name: '深海咏叹', base: 165, radius: 1.9, slow: .4, kind: 'magic', desc: v => `歌声笼罩大片敌人，造成 ${v} 点魔法伤害，攻速 −40%，持续 3 秒` } },
+  A016: { name: '怒涛枪骑', skill: { tpl: 'charge', name: '破浪', knock: 1.1, splash: { r: 1.5, k: .5 }, desc: v => `冲向攻击力最高的敌人，造成 ${v} 点物理伤害并眩晕 1.25 秒，把周围敌人一并击退` } },
+  A028: { name: '蜃楼射手', skill: { tpl: 'buff', name: '蜃影连射', hitShred: 30, desc: v => `攻速提升 ${Math.round(v * 100)}%，持续 5 秒，期间普攻使目标护甲和魔抗 −30` } },
+  A068: { name: '噬沙祭司', skill: { tpl: 'curse', name: '流沙陷阱', base: 130, radius: 1.6, stunT: .8, desc: v => `流沙吞没目标周围的敌人，造成 ${v} 点魔法伤害、眩晕 0.8 秒，护甲和魔抗 −30` } },
+  A050: { name: '银河织法者', skill: { tpl: 'chain', name: '星链', base: 170, jumps: 6, decay: .92, desc: v => `星光在敌人之间弹 6 次，首跳 ${v} 点魔法伤害，每跳只衰减 8%` } },
+  A065: { name: '占星魔女', skill: { tpl: 'curse', name: '厄运星盘', shred: 50, desc: v => `对目标及其周围敌人造成 ${v} 点魔法伤害，护甲和魔抗 −50，持续 5 秒` } },
+};
+for (const [id, sg] of Object.entries(SIGNATURES)) SKILLS[id] = { kind: 'magic', ...(SKILLS[sg.skill.tpl] || {}), ...sg.skill, sig: true };
+
 function skillValue(card, star, spellPct = 0) {
   const s = SKILLS[card.skill];
-  if (card.skill === 'buff') return +(s.base * (1 + 0.1 * (card.cost - 1)) * (1 + 0.25 * (star - 1))).toFixed(2);
+  if ((s.tpl || card.skill) === 'buff') return +(s.base * (1 + 0.1 * (card.cost - 1)) * (1 + 0.25 * (star - 1))).toFixed(2);
   return Math.round(s.base * (1 + 0.3 * (card.cost - 1)) * SKILL_STAR_MULT[star - 1] * (1 + spellPct));
 }
 
-// ---------------- 生成占位卡牌（固定种子，每次打开都一样） ----------------
+// ---------------- 生成卡牌（固定种子，每次打开都一样） ----------------
+// 名字 = 阵营词 + 职业名。同阵营同职业名的第 n 张用第 n 个词，所以不会重名。
+const FACTION_WORDS = {
+  fire:    ['烈焰', '赤焰', '燎原', '余烬', '炽羽', '熔火', '焚心', '灼日'],
+  frost:   ['寒霜', '霜牙', '冰魄', '凛风', '雪原', '玄冰', '冻土', '冷月'],
+  thunder: ['雷霆', '惊雷', '奔雷', '紫电', '风暴', '雷鸣', '疾电', '霹雳'],
+  forest:  ['森林', '苍翠', '古木', '青藤', '林语', '荆棘', '百草', '翠影'],
+  mech:    ['机械', '齿轮', '钢铁', '蒸汽', '发条', '铁心', '铸炉', '精钢'],
+  shadow:  ['暗影', '幽影', '夜幕', '无光', '黑羽', '月蚀', '冥火', '影缚'],
+  holy:    ['圣光', '曦光', '破晓', '晨辉', '圣辉', '白翼', '金焰', '光耀'],
+  ocean:   ['深海', '沧浪', '怒潮', '海渊', '碧波', '潮汐', '溟海', '珊瑚'],
+  desert:  ['黄沙', '流沙', '沙暴', '赤漠', '荒原', '烈日', '蜃楼', '砂岩'],
+  star:    ['星辰', '流星', '银河', '天轨', '星尘', '陨星', '北斗', '极光'],
+};
 const CARDS = (function generateCards() {
   const R = makeRand(mulberry32(98));
   const cards = [];
   const nameCount = {};
-  const SUFFIX = '甲乙丙丁戊己庚辛壬癸';
-  const S_TITLES = ['之主', '主宰', '之心', '化身', '君王', '先知', '圣者', '魔神', '之灵', '天尊'];
 
   for (const tier of ['B', 'A', 'S']) {
     const total = CONFIG.tierTotals[tier];
@@ -227,21 +332,19 @@ const CARDS = (function generateCards() {
       const jitter = () => 0.92 + R.fn() * 0.16;
       const b = cls.base;
 
-      let name, short;
-      if (tier === 'S') {
-        short = S_TITLES[i % S_TITLES.length];
-        name = TRAITS[faction].name + short;
-      } else {
-        short = R.pick(cls.nouns);
-        const base = TRAITS[faction].name + short;
-        const n = nameCount[base] || 0;
-        nameCount[base] = n + 1;
-        name = n ? `${base}·${SUFFIX[n] || n}` : base;
+      const id = tier + String(i + 1).padStart(3, '0'), sig = SIGNATURES[id];
+      let name = sig && sig.name;
+      if (tier !== 'S') {
+        const noun = R.pick(cls.nouns);
+        if (!name) {
+          const words = FACTION_WORDS[faction], n = nameCount[faction + noun] || 0;
+          nameCount[faction + noun] = n + 1;
+          name = words[n % words.length] + noun + (n < words.length ? '' : '·' + (1 + Math.floor(n / words.length)));
+        }
       }
 
-      cards.push({
-        id: tier + String(i + 1).padStart(3, '0'),
-        tier, cost, name, short: short.slice(0, 2), faction, classes,
+      const card = {
+        id, tier, cost, name, faction, classes,
         hp: Math.round(b.hp * hpScale * jitter()),
         atk: Math.round(b.atk * atkScale * jitter()),
         as: +(b.as * (0.95 + R.fn() * 0.1)).toFixed(2),
@@ -251,11 +354,14 @@ const CARDS = (function generateCards() {
         mana: b.mana,
         skill: R.pick(cls.skills),
         melee: b.range === 1,
-      });
+      };
+      if (sig) card.skill = id;
+      cards.push(card);
     }
   }
   return cards;
 })();
+const CARD_BY_ID = Object.fromEntries(CARDS.map(c => [c.id, c]));
 
 // ---------------- 装备 ----------------
 // 6 种基础部件，两两合成 21 件成装。成装 = 两个部件的属性相加 + 一条额外效果。
@@ -324,6 +430,13 @@ function pveWave(r) {
   if (r === 16) return { title: '鬼鸮巢', mobs: [['golem', 2], ['owl', 3]], scale: 2.4, loot: { comps: 2, gold: 3 } };
   const k = (r - 23) / 7;   // 23、30、37 …
   return { title: '赤龙', mobs: [['dragon', 1], ['golem', 2], ['owl', 2]], scale: 2.25 + 0.6 * k, loot: { comps: 2, gold: 5 } };
+}
+// 流沙法老召唤的沙俑：和野怪一样不计羁绊、不放技能
+function sandWarrior(hp, atk) {
+  return {
+    id: 'M-sand', tier: 'B', cost: 0, monster: true, summon: true, name: '沙俑', faction: null, classes: [],
+    color: '#ad6d34', kind: 'golem', hp, atk, as: .7, range: 1, armor: 30, mr: 30, mana: Infinity, skill: null, melee: true,
+  };
 }
 function monsterCard(kind, scale) {
   const m = MONSTER_KINDS[kind];
