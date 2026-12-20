@@ -1,0 +1,4 @@
+/* 由 tools/build_fonts.py 生成：只含游戏里用到的字。字体为 OFL 开源授权，见 fonts/ 下的 OFL 文件 */
+@font-face { font-family: "Noto Serif SC 98"; src: url(../fonts/serif98-600.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Noto Serif SC 98"; src: url(../fonts/serif98-900.woff2) format("woff2"); font-weight: 800 900; font-display: swap; }
+@font-face { font-family: "Cinzel 98"; src: url(../fonts/cinzel98-700.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
