@@ -67,7 +67,7 @@ const STORE = (() => {
   }
   function cleanSettings(s) {
     const on = k => (s[k] === undefined ? true : !!s[k]);
-    return { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1, volume: s.volume === undefined ? 50 : int(s.volume, 0, 100),
+    return { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1, volume: s.volume === undefined ? 50 : int(s.volume, 0, 100), music: s.music === undefined ? 50 : int(s.music, 0, 100),
       intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake') };
   }
   function cleanSave(d) {

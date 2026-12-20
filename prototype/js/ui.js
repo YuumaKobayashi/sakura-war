@@ -504,7 +504,7 @@ function bindInput() {
   // 按钮统一的点击音（商店卡牌有自己的音）
   document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-sound')) SFX.play('click'); }, true);
 }
-function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '音效已关闭' : '音效已打开'); renderUI(); TITLE.sync(); }
+function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '声音已关闭' : '声音已打开'); renderUI(); TITLE.sync(); }
 
 // ---------------- 弹窗 ----------------
 function openModal(html, cls = '') { const b = $('#modal-box'); b.className = cls; b.innerHTML = html; $('#modal').classList.remove('hidden'); hideTip(); }

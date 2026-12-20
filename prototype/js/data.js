@@ -39,7 +39,7 @@ function makeRand(fn) {
 }
 const Rand = makeRand(Math.random);
 
-const GAME_VERSION = '0.5.1';   // 写进对战记录和续局存档。卡牌或规则变了就加第二位：旧的续局存档会作废；只改界面加第三位
+const GAME_VERSION = '0.5.2';   // 写进对战记录和续局存档。卡牌或规则变了就加第二位：旧的续局存档会作废；只改界面加第三位
 
 // ---------------- 全局配置（数值都可以在这里调） ----------------
 const CONFIG = {

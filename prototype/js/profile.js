@@ -137,7 +137,7 @@ const PROFILE = (() => {
       const box = layer.querySelector('#pf-msg'), b = document.createElement('button');
       box.className = 'rb-note'; box.textContent = '导入会替换当前的全部记录。';
       b.className = 'btn-ghost inline'; b.textContent = '确认导入'; box.appendChild(b);
-      b.onclick = () => { const r = STORE.importText(text); if (r.ok) { SFX.setVolume(STORE.setting('volume')); game.speed = STORE.setting('speed'); if (game.human) game.human.name = STORE.profile().name || '你'; } render(); msg(r.ok ? `导入成功，共 ${r.matches} 局记录` : r.why, !r.ok); };
+      b.onclick = () => { const r = STORE.importText(text); if (r.ok) { applyVolumes(); game.speed = STORE.setting('speed'); if (game.human) game.human.name = STORE.profile().name || '你'; } render(); msg(r.ok ? `导入成功，共 ${r.matches} 局记录` : r.why, !r.ok); };
     };
   }
   function msg(t, bad) { const m = layer && layer.querySelector('#pf-msg'); if (m) { m.textContent = t; m.className = bad ? 'pf-warn' : 'pf-ok'; } }

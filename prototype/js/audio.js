@@ -2,9 +2,9 @@
 /* =========================================================
  * audio.js —— 音效全部用 WebAudio 现场合成，不需要音频文件
  *   SFX.play(name)  播放一个音效
- *   SFX.setMuted(b) 开关（记在 localStorage）
+ *   SFX.setMuted(b) 总静音，音乐也听它的（记在 localStorage）
  *   SFX.setVolume(v) 音量 0–100（由设置面板保存）
- * 浏览器要求先有一次用户操作才能出声，所以第一次点击时才创建 AudioContext
+ * 浏览器要求先有一次用户操作才能出声，所以第一次点击或按键时才创建 AudioContext，并交给 music.js 共用
  * ========================================================= */
 
 const SFX = (() => {
@@ -23,9 +23,10 @@ const SFX = (() => {
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    MUSIC.attach(ac);
     return true;
   }
-  window.addEventListener('pointerdown', () => { if (ensure() && ac.state === 'suspended') ac.resume(); }, true);
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { if (ensure() && ac.state === 'suspended') ac.resume(); }, true);
 
   // 一个带包络的振荡器
   function tone({ f = 440, f2 = null, type = 'sine', t = 0, dur = .15, vol = .3, attack = .005, filter = null }) {

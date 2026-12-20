@@ -65,7 +65,7 @@
   }
 
   game = makeGame();
-  SFX.setVolume(STORE.setting('volume'));
+  applyVolumes();
   bindInput();
   renderUI();
   $('#btn-rules').onclick = () => RULES.open();
@@ -76,6 +76,7 @@
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     requestAnimationFrame(frame);
+    MUSIC.scene(TITLE.on || game.phase === 'over' || game.phase === 'setup' ? 'title' : game.phase === 'battle' ? 'battle' : 'prep', dt);
     if (TITLE.on) { TITLE.frame(dt); return; }   // 主界面开着：对局停在原处
     if (game.phase !== 'setup' && game.phase !== 'over') game.update(dt);
     updateBattleMode(dt);

@@ -36,13 +36,16 @@ function toggleFullscreen() {
 }
 
 // ---------------- 设置 ----------------
+function applyVolumes() { SFX.setVolume(STORE.setting('volume')); MUSIC.setVolume(STORE.setting('music')); }
 const SETTINGS = (() => {
   const sw = (k, name, note) => `<label class="set-row"><span><b>${name}</b><small>${note}</small></span><input type="checkbox" class="switch" data-k="${k}"></label>`;
+  const range = (k, name, note = '') => `<label class="set-row"><span><b>${name}</b>${note ? `<small>${note}</small>` : ''}</span><input type="range" class="set-range" data-r="${k}" min="0" max="100" step="5"><output></output></label>`;
   function open() {
     const L = openLayer('settings', '设置', '改完立刻生效，自动保存', `<div class="rb-body">
       <h4>声音</h4>
-      <label class="set-row"><span><b>音效</b><small>快捷键 M</small></span><input type="checkbox" class="switch" id="set-sound"></label>
-      <label class="set-row"><span><b>音量</b></span><input type="range" id="set-vol" min="0" max="100" step="5"><output id="set-volv"></output></label>
+      <label class="set-row"><span><b>声音开关</b><small>音乐和音效一起，快捷键 M</small></span><input type="checkbox" class="switch" id="set-sound"></label>
+      ${range('music', '音乐', '主界面、准备阶段、战斗各有一段')}
+      ${range('volume', '音效')}
       <h4>战斗</h4>
       <div class="set-row"><span><b>战斗速度</b><small>顶栏的 ×1 按钮也能随时切换</small></span><div class="seg" id="set-speed">${[1, 2, 4].map(n => `<button data-v="${n}">×${n}</button>`).join('')}</div></div>
       ${sw('intro', '开战动画', '关掉后，点开始战斗就直接开打')}
@@ -56,20 +59,21 @@ const SETTINGS = (() => {
     const q = s => L.el.querySelector(s);
     const fill = () => {
       q('#set-sound').checked = !SFX.muted;
-      q('#set-vol').value = STORE.setting('volume'); q('#set-vol').style.setProperty('--v', STORE.setting('volume') + '%'); q('#set-volv').textContent = STORE.setting('volume');
-      q('#set-vol').disabled = SFX.muted;
+      L.el.querySelectorAll('[data-r]').forEach(i => { const v = STORE.setting(i.dataset.r); i.value = v; i.style.setProperty('--v', v + '%'); i.disabled = SFX.muted; i.nextElementSibling.textContent = v || '关'; });
       L.el.querySelectorAll('[data-k]').forEach(i => { i.checked = STORE.setting(i.dataset.k); });
       L.el.querySelectorAll('#set-speed button').forEach(b => b.classList.toggle('on', +b.dataset.v === STORE.setting('speed')));
       q('#set-full').textContent = document.fullscreenElement ? '退出全屏' : '进入全屏';
     };
     const speed = v => { STORE.setting('speed', v); game.speed = v; renderUI(); };
     q('#set-sound').onchange = e => { SFX.setMuted(!e.target.checked); renderUI(); TITLE.sync(); fill(); SFX.play('buy'); };
-    q('#set-vol').oninput = e => { STORE.setting('volume', +e.target.value); SFX.setVolume(+e.target.value); fill(); };
-    q('#set-vol').onchange = () => SFX.play('buy');   // 松手时响一声，听听大小
+    L.el.querySelectorAll('[data-r]').forEach(i => {
+      i.oninput = () => { STORE.setting(i.dataset.r, +i.value); applyVolumes(); fill(); };
+      if (i.dataset.r === 'volume') i.onchange = () => SFX.play('buy');   // 松手时响一声，听听大小
+    });
     L.el.querySelectorAll('[data-k]').forEach(i => { i.onchange = () => { STORE.setting(i.dataset.k, i.checked); SFX.play('click'); }; });
     L.el.querySelectorAll('#set-speed button').forEach(b => { b.onclick = () => { speed(+b.dataset.v); fill(); }; });
     q('#set-full').onclick = toggleFullscreen;
-    q('#set-reset').onclick = () => { STORE.resetSettings(); SFX.setMuted(false); SFX.setVolume(STORE.setting('volume')); speed(STORE.setting('speed')); TITLE.sync(); fill(); };
+    q('#set-reset').onclick = () => { STORE.resetSettings(); SFX.setMuted(false); applyVolumes(); speed(STORE.setting('speed')); TITLE.sync(); fill(); };
     const onFs = () => { if (L.el.isConnected) fill(); else document.removeEventListener('fullscreenchange', onFs); };
     document.addEventListener('fullscreenchange', onFs);
     fill();
@@ -125,6 +129,7 @@ const CODEX = (() => {
 
 // ---------------- 更新内容 ----------------
 const CHANGELOG = [
+  ['0.5.2', ['新增背景音乐：主界面、准备阶段、战斗各一段', '音乐和音效可以分开调音量，M 键一起静音']],
   ['0.5.1', ['新增主界面，打开游戏不再直接进对局', '新增设置：音量、战斗速度、开战动画、伤害数字、花瓣、屏幕震动、全屏', '新增卡牌图鉴', '对局中按 Esc 打开菜单，可以随时回到主界面']],
   ['0.5.0', ['18 个羁绊都有了特殊效果：4 个解锁，6 个强化', '30 张牌有了自己的名字和专属技能', '新增个人档案、对战记录，中途关掉网页可以接着打']],
   ['0.4', ['技能扩到 15 种，每个职业两种', '新的界面和战斗镜头', '游戏定名樱铲铲']],

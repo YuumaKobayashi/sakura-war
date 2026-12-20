@@ -303,7 +303,7 @@ const TITLE = (() => {
     el = document.createElement('div'); el.id = 'title'; el.className = 'hidden';
     el.innerHTML = `<canvas></canvas><div class="ti-shade"></div>
       <div class="ti-main"><div class="ti-name"><h1>樱铲铲</h1><span class="ti-seal">自走棋</span></div><nav class="ti-menu"></nav></div>
-      <div class="ti-top"><button id="ti-sound" class="icon-btn" title="音效开关（M）"><span></span></button><button id="ti-full" class="icon-btn" title="全屏"><span data-icon="expand"></span></button></div>
+      <div class="ti-top"><button id="ti-sound" class="icon-btn" title="声音开关（M）"><span></span></button><button id="ti-full" class="icon-btn" title="全屏"><span data-icon="expand"></span></button></div>
       <div class="ti-foot"><span>v${GAME_VERSION} 试玩版</span><button id="ti-log">更新内容</button></div>`;
     document.body.appendChild(el); hydrateIcons(el);
     cv = el.querySelector('canvas'); g = cv.getContext('2d');

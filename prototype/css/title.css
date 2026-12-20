@@ -65,8 +65,9 @@
 .modal-foot.stick .hint { margin-left: auto; }
 
 /* 设置 */
-#settings .rb-body { padding: 6px 28px 22px; }
-.set-row { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid rgba(233, 194, 122, .12); }
+#settings .rb-body { padding: 0 28px 18px; }
+#settings h4 { margin-top: 12px; }
+.set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 4px 0; border-bottom: 1px solid rgba(233, 194, 122, .12); }
 label.set-row { cursor: pointer; }
 .set-row > span { flex: 1; line-height: 1.4; }
 .set-row b { display: block; font: 900 14.5px/1.4 var(--serif); letter-spacing: 1px; }
@@ -79,12 +80,12 @@ label.set-row { cursor: pointer; }
 .switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(180deg, #9298a8, #4c5263); box-shadow: 0 0 0 1.5px var(--ink); transition: transform .16s, background .16s; }
 .switch:checked { background: linear-gradient(180deg, #8c2a3f, #c8566f) padding-box, var(--m-brass) border-box; }
 .switch:checked::after { transform: translateX(24px); background: linear-gradient(180deg, #fff3cc, #f0c25a 60%, #b07a24); }
-#set-vol { appearance: none; width: 180px; height: 28px; background: none; cursor: pointer; }
-#set-vol::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #c8566f var(--v), #0a0b10 var(--v)); box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #5c4a2c; }
-#set-vol::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -6px; border-radius: 50%; background: linear-gradient(180deg, #fff3cc, #f0c25a 60%, #b07a24); box-shadow: 0 0 0 2px var(--ink), 0 2px 0 2px var(--ink); }
-#set-vol::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #c8566f var(--v), #0a0b10 var(--v)); box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #5c4a2c; }
-#set-vol::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: linear-gradient(180deg, #fff3cc, #f0c25a 60%, #b07a24); box-shadow: 0 0 0 2px var(--ink); }
-#set-vol:disabled { opacity: .4; cursor: default; }
+.set-range { appearance: none; width: 180px; height: 28px; background: none; cursor: pointer; }
+.set-range::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #c8566f var(--v), #0a0b10 var(--v)); box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #5c4a2c; }
+.set-range::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -6px; border-radius: 50%; background: linear-gradient(180deg, #fff3cc, #f0c25a 60%, #b07a24); box-shadow: 0 0 0 2px var(--ink), 0 2px 0 2px var(--ink); }
+.set-range::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #c8566f var(--v), #0a0b10 var(--v)); box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #5c4a2c; }
+.set-range::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: linear-gradient(180deg, #fff3cc, #f0c25a 60%, #b07a24); box-shadow: 0 0 0 2px var(--ink); }
+.set-range:disabled { opacity: .4; cursor: default; }
 /* 一排里选一个 */
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: #0a0b10; box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1px rgba(233, 194, 122, .2); }
 .seg button { padding: 6px 12px; cursor: pointer; border: 0; border-radius: 6px; background: none; font: 900 13px/1 var(--serif); color: var(--parch-2); text-shadow: var(--ol); white-space: nowrap; }
