@@ -3,11 +3,12 @@
  * audio.js —— 音效全部用 WebAudio 现场合成，不需要音频文件
  *   SFX.play(name)  播放一个音效
  *   SFX.setMuted(b) 开关（记在 localStorage）
+ *   SFX.setVolume(v) 音量 0–100（由设置面板保存）
  * 浏览器要求先有一次用户操作才能出声，所以第一次点击时才创建 AudioContext
  * ========================================================= */
 
 const SFX = (() => {
-  let ac = null, master = null, noiseBuf = null;
+  let ac = null, master = null, noiseBuf = null, volume = 50;
   const last = {};   // 同一个音效的节流
   const api = { muted: localStorage.getItem('98-muted') === '1' };
 
@@ -16,7 +17,7 @@ const SFX = (() => {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     ac = new AC();
-    master = ac.createGain(); master.gain.value = .5;
+    master = ac.createGain(); master.gain.value = volume / 100;
     const comp = ac.createDynamicsCompressor();
     master.connect(comp); comp.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
@@ -99,5 +100,6 @@ const SFX = (() => {
     try { SOUNDS[name](); } catch (e) { /* 忽略音频错误 */ }
   };
   api.setMuted = m => { api.muted = m; localStorage.setItem('98-muted', m ? '1' : '0'); };
+  api.setVolume = v => { volume = v; if (master) master.gain.value = v / 100; };
   return api;
 })();

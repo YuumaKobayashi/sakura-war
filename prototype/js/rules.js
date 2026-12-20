@@ -219,7 +219,7 @@ const RULES = (() => {
           <tr><td>开始战斗</td><td>${kbd('空格')} 或点右上角按钮；战斗中再按一次先跳过开场动画，再按跳过战斗</td></tr>
           <tr><td>查看详情</td><td>鼠标悬停在棋子、卡牌、羁绊、装备、对手上</td></tr>
           <tr><td>战斗统计</td><td>右侧“上一场战斗统计”：每个棋子的输出、承伤、治疗</td></tr>
-          <tr><td>个人档案</td><td>顶栏的人像按钮：战绩、等级、称号、存档备份</td></tr>
+          <tr><td>菜单</td><td>Esc，或顶栏的齿轮按钮：暂停、设置、图鉴、个人档案、回到主界面</td></tr>
           <tr><td>音效</td><td>${kbd('M')} 或顶栏的喇叭按钮</td></tr>
         </table>
         <p class="rb-note">随时可以点顶栏的“规则”重新打开本页，打开期间计时暂停。<br>每个准备阶段都会自动保存。误关网页也不怕，再打开可以接着打。</p>`,
@@ -236,7 +236,7 @@ const RULES = (() => {
     layer.querySelector('.rb-count').textContent = `${page + 1} / ${PAGES.length}`;
     layer.querySelector('.rb-prev').disabled = page === 0;
     const next = layer.querySelector('.rb-next');
-    next.textContent = last ? (onDone ? '开始：选择偏好阵营' : '返回对局') : '下一页';
+    next.textContent = last ? (onDone ? '开始：选择偏好阵营' : TITLE.on ? '回到主界面' : '返回对局') : '下一页';
     layer.querySelectorAll('.rb-nav button').forEach(b => { b.onclick = () => { page = +b.dataset.i; render(); }; });
     layer.querySelector('.rb-body').scrollTop = 0;
   }

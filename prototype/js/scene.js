@@ -269,6 +269,7 @@ function newPetal(anywhere) {
   };
 }
 function drawPetals(g, dt, fade) {
+  if (!STORE.setting('petals')) return;
   for (let i = 0; i < S.petals.length; i++) {
     const p = S.petals[i];
     p.y += p.vy * dt; p.x += (p.vx + Math.sin(S.time * .9 + p.ph) * 14) * dt; p.rot += p.vr * dt;
@@ -773,8 +774,9 @@ function drawFx(g, b) {
 function drawTexts(g, b) {
   g.save();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-  const lift = tokenR() * 2.2;
+  const lift = tokenR() * 2.2, numbers = STORE.setting('numbers');
   for (const t of b.texts) {
+    if (!numbers && !t.big) continue;
     const [x, y0] = w2s(t.x, t.y), y = y0 - lift;
     const age = 1 - t.t / (t.big ? .9 : .7);
     const pop = age < .15 ? 1 + (1 - age / .15) * .5 : 1;
@@ -900,6 +902,7 @@ function sceneFrame(dt) {
   drawPetals(g, dt, 1 - e * .6);
 
   g.save();
+  if (!STORE.setting('shake')) S.shake = 0;
   if (S.shake > 0) { g.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake); S.shake = Math.max(0, S.shake - dt * 18); }
   if (moving) {
     // 推拉途中：按准备视角画，再整体缩放平移到插值后的位置

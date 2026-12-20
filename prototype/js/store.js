@@ -65,6 +65,11 @@ const STORE = (() => {
     for (const f of FACTIONS) if (t.factions && t.factions[f.id]) o.factions[f.id] = int(t.factions[f.id], 0, 1e6);
     return o;
   }
+  function cleanSettings(s) {
+    const on = k => (s[k] === undefined ? true : !!s[k]);
+    return { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1, volume: s.volume === undefined ? 50 : int(s.volume, 0, 100),
+      intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake') };
+  }
   function cleanSave(d) {
     d = d || {};
     const p = d.profile || {}, s = d.settings || {};
@@ -73,7 +78,7 @@ const STORE = (() => {
       profile: { name: str(p.name, 8).trim(), xp: int(p.xp, 0, 1e7), title: str(p.title, 20), since: int(p.since, 0, 1e14) || Date.now() },
       totals: cleanTotals(d.totals),
       matches: arr(d.matches, MAX_MATCHES).map(cleanMatch),
-      settings: { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1 },
+      settings: cleanSettings(s),
     };
   }
 
@@ -139,6 +144,8 @@ const STORE = (() => {
     setTitle(t) { data.profile.title = str(t, 20); save(); },
     setting(k, v) { if (v !== undefined) { data.settings[k] = v; save(); } return data.settings[k]; },
 
+    resetSettings() { data.settings = cleanSettings({ seenRules: data.settings.seenRules }); save(); },
+
     // 记一局。返回这局拿到的经验、升级和新解锁的称号
     recordMatch(m) {
       const before = levelOf(data.profile.xp), had = new Set(titleList().filter(t => t.done).map(t => t.name));
@@ -160,7 +167,7 @@ const STORE = (() => {
     // 续局存档
     saveRun(run) { driver.set(RUN_KEY, JSON.stringify(run)); },
     loadRun() {
-      try { const r = JSON.parse(driver.get(RUN_KEY)); return r && r.ver === GAME_VERSION ? r : null; } catch (e) { return null; }
+      try { const r = JSON.parse(driver.get(RUN_KEY)); const big = v => String(v).split('.').slice(0, 2).join('.'); return r && big(r.ver) === big(GAME_VERSION) ? r : null; } catch (e) { return null; }
     },
     clearRun() { driver.del(RUN_KEY); },
 
@@ -174,6 +181,6 @@ const STORE = (() => {
       data = cleanSave(d); save();
       return { ok: true, matches: data.matches.length };
     },
-    reset() { data = cleanSave(null); data.settings.seenRules = true; driver.del(RUN_KEY); save(); },
+    reset() { const keep = data.settings; data = cleanSave(null); data.settings = keep; driver.del(RUN_KEY); save(); },
   };
 })();

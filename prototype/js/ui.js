@@ -464,8 +464,15 @@ function bindInput() {
   });
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'SELECT') return;
-    if (e.key.toLowerCase() === 'm' && !document.getElementById('rules')) { toggleSound(); return; }
-    if (e.target.tagName === 'INPUT' || !$('#modal').classList.contains('hidden') || !game.human || game.phase === 'setup' || game.phase === 'over') return;
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key.toLowerCase() === 'm') { toggleSound(); return; }
+    if (e.key === 'Escape') {   // 有弹窗先关弹窗，没有就打开菜单
+      const b = !$('#modal').classList.contains('hidden') && $('#modal-box [data-esc]');
+      if (b) b.click(); else if (!TITLE.on && $('#modal').classList.contains('hidden')) MENU.open();
+      return;
+    }
+    if (TITLE.on) { TITLE.key(e); return; }
+    if ( !$('#modal').classList.contains('hidden') || !game.human || game.phase === 'setup' || game.phase === 'over') return;
     const k = e.key.toLowerCase();
     if (k === 'd') doRefresh();
     else if (k === 'f') doBuyXp();
@@ -481,7 +488,7 @@ function bindInput() {
   };
   $('#btn-ready').onclick = doReady;
   $('#btn-speed').onclick = () => { game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 4 : 1; STORE.setting('speed', game.speed); renderUI(); };
-  $('#btn-profile').onclick = () => PROFILE.open();
+  $('#btn-menu').onclick = () => MENU.open();
   $('#btn-sound').onclick = toggleSound;
   $('#btn-pool').onclick = showPoolModal;
   $('#btn-stats').onclick = () => game.lastStats && showStatsModal(game.lastStats);
@@ -497,13 +504,14 @@ function bindInput() {
   // 按钮统一的点击音（商店卡牌有自己的音）
   document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-sound')) SFX.play('click'); }, true);
 }
-function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '音效已关闭' : '音效已打开'); renderUI(); }
+function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '音效已关闭' : '音效已打开'); renderUI(); TITLE.sync(); }
 
 // ---------------- 弹窗 ----------------
 function openModal(html, cls = '') { const b = $('#modal-box'); b.className = cls; b.innerHTML = html; $('#modal').classList.remove('hidden'); hideTip(); }
 function closeModal() { $('#modal').classList.add('hidden'); hideTip(); }
 
-function showStartModal(onStart) {
+// 选偏好阵营。onCancel：退回主界面；dropRound：开始后会放弃的那一局停在第几回合
+function showStartModal(onStart, onCancel, dropRound = 0) {
   const pool = game.pool, sel = [], need = CONFIG.mainFactionCount;
   openModal(`
     <div class="modal-head"><h2>选择偏好阵营</h2>
@@ -522,7 +530,7 @@ function showStartModal(onStart) {
         <span class="stamp">已选</span>
       </button>`;
     }).join('')}</div>
-    <div class="modal-foot stick"><span id="sel-hint" class="hint">还没选</span>
+    <div class="modal-foot stick"><button id="btn-back" class="btn-ghost" data-esc>返回主界面</button>${dropRound ? `<span class="drop-warn">开始后，停在第 ${dropRound} 回合的那一局会被放弃</span>` : ''}<span id="sel-hint" class="hint">还没选</span>
       <button id="btn-start" class="btn-primary" disabled><em>开始对局</em></button></div>`, 'wide');
   $$('.fcard').forEach(btn => {
     btn.onclick = () => {
@@ -542,6 +550,7 @@ function showStartModal(onStart) {
   };
   chip(); $('#pf-chip').onclick = () => PROFILE.open(); document.addEventListener('profile-closed', chip);
   $('#btn-start').onclick = () => { closeModal(); onStart(sel.slice()); };
+  $('#btn-back').onclick = () => { closeModal(); onCancel(); };
 }
 
 function showPoolModal() {
@@ -556,7 +565,7 @@ function showPoolModal() {
     return `<div class="pool-tier"><h3 class="tier-${tier}"><span class="t">${tier}</span>${TIER_NAME[tier]}<small>${pool.byTier[tier].length} 种</small></h3>${rows}</div>`;
   }).join('');
   openModal(`<div class="modal-head"><h2>本局卡池</h2><p>数字是剩余份数。绿色是你有的，划掉的已经卖光。</p></div>
-    ${tiers}<div class="modal-foot"><button id="btn-close" class="btn-ghost">关闭</button></div>`, 'wide');
+    ${tiers}<div class="modal-foot"><button id="btn-close" class="btn-ghost" data-esc>关闭</button></div>`, 'wide');
   const byId = Object.fromEntries(pool.cards.map(c => [c.id, c]));
   $$('.pc').forEach(ch => bindTip(ch, () => cardTipHTML(byId[ch.dataset.id])));
   $('#btn-close').onclick = closeModal;
@@ -578,12 +587,12 @@ function statsTableHTML(st) {
 }
 function showStatsModal(st) {
   openModal(`<div class="modal-head"><h2>战斗统计</h2><p>第 ${st.round} 回合 · 对手：${st.opp} · ${st.result}</p></div>
-    ${statsTableHTML(st)}<div class="modal-foot"><button id="btn-close" class="btn-ghost">关闭</button></div>`, 'wide');
+    ${statsTableHTML(st)}<div class="modal-foot"><button id="btn-close" class="btn-ghost" data-esc>关闭</button></div>`, 'wide');
   $('#btn-close').onclick = closeModal;
 }
 
 // 打完一局：名次 + 档案经验 + 回顾。res 是 STORE.recordMatch 的返回值
-function showGameOver(res) {
+function showGameOver(res, onAgain, onHome) {
   const rec = res.rec, a = res.after, up = a.level > res.before.level;
   $('#toast').className = 'hidden';   // 上一条提示（比如战利品）会盖住名次，先收起
   openModal(`<div class="over">
@@ -593,20 +602,11 @@ function showGameOver(res) {
       <div class="pf-bar"><i style="width:${Math.min(100, a.xp / a.need * 100)}%"></i></div>
       ${res.newTitles.length ? `<small>解锁称号：${res.newTitles.join('、')}</small>` : ''}</div></div>
     ${recapHTML(rec)}
-    <div class="modal-foot center"><button id="btn-history" class="btn-ghost">对战记录</button><button id="btn-again" class="btn-primary"><em>再来一局</em></button></div></div>`, 'wide');
-  $('#btn-again').onclick = () => location.reload();
+    <div class="modal-foot center"><button id="btn-home" class="btn-ghost" data-esc>回到主界面</button><button id="btn-history" class="btn-ghost">对战记录</button><button id="btn-again" class="btn-primary"><em>再来一局</em></button></div></div>`, 'wide');
+  $('#btn-again').onclick = () => { closeModal(); onAgain(); };
+  $('#btn-home').onclick = () => { closeModal(); onHome(); };
   $('#btn-history').onclick = () => PROFILE.open('matches');
   SFX.play(rec.rank <= 4 ? 'win' : 'lose');
-}
-
-// 上次没打完：接着打，还是重开
-function showResumeModal(run, onResume, onNew) {
-  const me = run.players[0];
-  openModal(`<div class="modal-head"><h2>上一局还没打完</h2><p>停在第 ${run.round} 回合的准备阶段 · 生命 ${me.hp} · ${me.level} 级 · ${me.gold} 金</p></div>
-    <div class="final-board">${me.units.filter(u => u[3].type === 'board').map(([id, star]) => { const c = CARD_BY_ID[id]; return c ? `<div class="fb"><span class="mini tier-${c.tier}" style="background-image:url(${cardArtURL(c, 120, 120)})"></span><b>${c.name}</b><em>${starsText(c, star)}</em></div>` : ''; }).join('') || '<p class="sub">场上还没有棋子</p>'}</div>
-    <div class="modal-foot center"><button id="btn-new" class="btn-ghost">放弃，重开一局</button><button id="btn-resume" class="btn-primary"><em>接着打</em></button></div>`);
-  $('#btn-resume').onclick = () => { closeModal(); onResume(); };
-  $('#btn-new').onclick = () => { closeModal(); onNew(); };
 }
 
 // ---------------- 选秀 ----------------

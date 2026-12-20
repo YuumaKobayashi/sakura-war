@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>樱铲铲 · 自走棋 · 试玩版</title>
-  <link rel="stylesheet" href="css/fonts.css?v=33">
-  <link rel="stylesheet" href="css/style.css?v=33">
-  <link rel="stylesheet" href="css/rules.css?v=33">
+  <link rel="stylesheet" href="css/fonts.css?v=34">
+  <link rel="stylesheet" href="css/style.css?v=34">
+  <link rel="stylesheet" href="css/rules.css?v=34">
+  <link rel="stylesheet" href="css/title.css?v=34">
 </head>
 <body>
 <!-- 整个画面是一块画布：背景、棋盘、棋子、特效；界面面板浮在上面 -->
@@ -31,10 +32,10 @@
     <div class="top-right">
       <div class="hp-crystal" title="生命值"><span class="ic-wrap" data-icon="heart"></span><b id="t-hp">100</b></div>
       <span id="t-streak" class="streak"></span>
-      <button id="btn-profile" class="icon-btn" title="个人档案：战绩、等级、存档"><span data-icon="person"></span></button>
       <button id="btn-rules" class="icon-btn" title="游戏规则"><span data-icon="book"></span></button>
       <button id="btn-sound" class="icon-btn" title="音效开关（M）"><span data-icon="sound"></span></button>
       <button id="btn-speed" class="icon-btn txt" title="战斗速度">×1</button>
+      <button id="btn-menu" class="icon-btn" title="菜单（Esc）：设置、图鉴、个人档案、回到主界面"><span data-icon="mech"></span></button>
       <button id="btn-ready" class="btn-primary"><span data-icon="swords"></span><em>开始战斗</em></button>
     </div>
   </header>
@@ -100,18 +101,20 @@
 <div id="toast" class="hidden"></div>
 <div id="modal" class="hidden"><div id="modal-box"></div></div>
 
-<script src="js/data.js?v=33"></script>
-<script src="js/store.js?v=33"></script>
-<script src="js/pool.js?v=33"></script>
-<script src="js/battle.js?v=33"></script>
-<script src="js/player.js?v=33"></script>
-<script src="js/game.js?v=33"></script>
-<script src="js/art.js?v=33"></script>
-<script src="js/audio.js?v=33"></script>
-<script src="js/scene.js?v=33"></script>
-<script src="js/ui.js?v=33"></script>
-<script src="js/rules.js?v=33"></script>
-<script src="js/profile.js?v=33"></script>
-<script src="js/main.js?v=33"></script>
+<script src="js/data.js?v=34"></script>
+<script src="js/store.js?v=34"></script>
+<script src="js/pool.js?v=34"></script>
+<script src="js/battle.js?v=34"></script>
+<script src="js/player.js?v=34"></script>
+<script src="js/game.js?v=34"></script>
+<script src="js/art.js?v=34"></script>
+<script src="js/audio.js?v=34"></script>
+<script src="js/scene.js?v=34"></script>
+<script src="js/ui.js?v=34"></script>
+<script src="js/rules.js?v=34"></script>
+<script src="js/profile.js?v=34"></script>
+<script src="js/menu.js?v=34"></script>
+<script src="js/title.js?v=34"></script>
+<script src="js/main.js?v=34"></script>
 </body>
 </html>
