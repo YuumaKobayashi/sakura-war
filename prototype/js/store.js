@@ -68,7 +68,8 @@ const STORE = (() => {
   function cleanSettings(s) {
     const on = k => (s[k] === undefined ? true : !!s[k]);
     return { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1, volume: s.volume === undefined ? 50 : int(s.volume, 0, 100), music: s.music === undefined ? 50 : int(s.music, 0, 100),
-      intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake') };
+      intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake'), autoPause: on('autoPause'),
+      guide: s.guide === undefined ? !s.seenRules : !!s.guide, guideSeen: arr(s.guideSeen, 30).map(x => str(x, 12)) };   // 新手引导：开关、学过的步骤
   }
   function cleanSave(d) {
     d = d || {};
@@ -144,7 +145,7 @@ const STORE = (() => {
     setTitle(t) { data.profile.title = str(t, 20); save(); },
     setting(k, v) { if (v !== undefined) { data.settings[k] = v; save(); } return data.settings[k]; },
 
-    resetSettings() { data.settings = cleanSettings({ seenRules: data.settings.seenRules }); save(); },
+    resetSettings() { const { seenRules, guide, guideSeen } = data.settings; data.settings = cleanSettings({ seenRules, guide, guideSeen }); save(); },
 
     // 记一局。返回这局拿到的经验、升级和新解锁的称号
     recordMatch(m) {

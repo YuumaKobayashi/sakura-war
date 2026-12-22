@@ -12,7 +12,8 @@
       name: STORE.profile().name,
       onChange() {
         if (me !== game) return;   // 已经换了一局，旧的不再管
-        if (me.phase === 'battle' && lastPhase !== 'battle' && me.humanMatch) { SFX.play('battle'); if (!STORE.setting('intro')) me.intro = 0; }
+        if (me.phase !== lastPhase) cancelDrag();
+        if (me.phase === 'battle' && lastPhase !== 'battle' && me.humanMatch && !STORE.setting('intro')) me.intro = 0;
         renderUI();
         renderCarousel();
         if (me.lastLoot) { toast(`战利品：${me.lastLoot.join('、')}`, 'good'); SFX.play('loot'); me.lastLoot = null; }
@@ -30,12 +31,12 @@
   // 换上一局游戏，把上一局留在画面和操作里的东西清掉
   function useGame(g) {
     game = g;
-    ui.drag = ui.itemDrag = null; ui.lastShopKey = '';
-    Object.assign(S, { hoverUnit: null, dropCell: null, itemTarget: null, parts: [], shake: 0, cam: 0, camTarget: 0, bg: null });
+    cancelDrag(); setPaused(false); ui.lastShopKey = '';
+    Object.assign(S, { hoverUnit: null, dropCell: null, itemTarget: null, parts: [], shake: 0, cam: 0, camTarget: 0, bg: null }); S.anim.clear(); S.aura.clear();
     renderUI(); renderCarousel();
   }
 
-  // 开新局：第一次来先看规则讲解页，再选偏好阵营。选的时候可以反悔，所以旧的那局到真正开始才丢掉
+  // 开新局：第一次来先问要不要带着玩，再选偏好阵营。选的时候可以反悔，所以旧的那局到真正开始才丢掉
   function newGame() {
     const old = game, live = !['setup', 'over'].includes(old.phase), run = live ? { round: old.round } : STORE.loadRun();
     const pick = () => {
@@ -49,7 +50,7 @@
       }, () => { if (game !== old) useGame(old); TITLE.show(); }, run ? run.round : 0);
     };
     if (STORE.setting('seenRules')) pick();
-    else RULES.open(() => { STORE.setting('seenRules', true); pick(); });
+    else showFirstTime(pick, () => TITLE.show());
   }
   // 继续：那一局还在内存里就直接回去，否则从存档恢复
   function resume(run) {
@@ -68,7 +69,6 @@
   applyVolumes();
   bindInput();
   renderUI();
-  $('#btn-rules').onclick = () => RULES.open();
   TITLE.init({ start: newGame, resume });
 
   let last = performance.now();
@@ -76,9 +76,11 @@
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     requestAnimationFrame(frame);
-    MUSIC.scene(TITLE.on || game.phase === 'over' || game.phase === 'setup' ? 'title' : game.phase === 'battle' ? 'battle' : 'prep', dt);
+    // 开战动画时音乐停下，只留拍子木；打起来的那一刻战斗曲正好进来
+    MUSIC.scene(LAYER.find('bye') ? null : TITLE.on || game.phase === 'over' || game.phase === 'setup' ? 'title' : game.phase !== 'battle' ? 'prep' : game.intro > 0 ? null : 'battle', dt);
     if (TITLE.on) { TITLE.frame(dt); return; }   // 主界面开着：对局停在原处
-    if (game.phase !== 'setup' && game.phase !== 'over') game.update(dt);
+    GUIDE.tick();
+    if (isLive() && !isPaused() && !GUIDE.holding()) game.update(dt);   // 引导在讲的时候，倒计时等着
     updateBattleMode(dt);
     sceneFrame(dt);
     updateHud();

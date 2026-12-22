@@ -8,7 +8,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
 const TIER_NAME = { B: '凡品', A: '珍品', S: '传说' };
 let game;
-const ui = { drag: null, itemDrag: null, toastTimer: 0, lastShopKey: '' };
+const ui = { drag: null, itemDrag: null, toastTimer: 0, lastShopKey: '', paused: false, tipOwner: null, k: 1, seen: null };
 
 // ---------------- 小工具 ----------------
 function hydrateIcons(root = document) {
@@ -75,18 +75,19 @@ function monsterTipHTML(u) {
 }
 function itemsLine(items) { return items.length ? '装备：' + items.map(id => ITEMS[id].name).join('、') : ''; }
 
-function showTip(html, e) { const t = $('#tooltip'); t.innerHTML = html; t.classList.remove('hidden'); moveTip(e); }
+// owner：提示框是谁的。它从页面上消失了（比如列表重画），提示框也跟着收起
+function showTip(html, e, owner = null) { const t = $('#tooltip'); t.innerHTML = html; t.classList.remove('hidden'); ui.tipOwner = owner; moveTip(e); }
 function moveTip(e) {
   const t = $('#tooltip');
   let x = e.clientX + 18, y = e.clientY + 18;
-  const w = t.offsetWidth, h = t.offsetHeight;
+  const { width: w, height: h } = t.getBoundingClientRect();
   if (x + w > innerWidth - 8) x = e.clientX - w - 18;
   if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
-  t.style.left = Math.max(8, x) + 'px'; t.style.top = Math.max(8, y) + 'px';
+  t.style.left = Math.max(8, x) / ui.k + 'px'; t.style.top = Math.max(8, y) / ui.k + 'px';   // 界面整体缩放过，位置要除回去
 }
-function hideTip() { $('#tooltip').classList.add('hidden'); }
+function hideTip() { $('#tooltip').classList.add('hidden'); ui.tipOwner = null; }
 function bindTip(el, htmlFn) {
-  el.addEventListener('mouseenter', e => { if (!ui.itemDrag && !ui.drag) showTip(htmlFn(), e); });
+  el.addEventListener('mouseenter', e => { if (!ui.itemDrag && !ui.drag) showTip(htmlFn(), e, el); });
   el.addEventListener('mousemove', moveTip);
   el.addEventListener('mouseleave', hideTip);
 }
@@ -97,14 +98,52 @@ function toast(msg, kind = '') {
   clearTimeout(ui.toastTimer); ui.toastTimer = setTimeout(() => t.className = 'hidden', 1800);
 }
 
+// 界面按 1280×720 设计。窗口比这小就整体缩小，屏幕特别大就放大一点，画布不受影响
+function fitUI() {
+  const small = Math.min(innerWidth / 1280, innerHeight / 720), big = Math.min(innerWidth / 1920, innerHeight / 1000);
+  ui.k = small < 1 ? Math.max(.5, small) : Math.min(1.6, Math.max(1, big));
+  document.documentElement.style.setProperty('--ui', ui.k);
+}
+
+// ---------------- 数字和面板的反馈 ----------------
+// 重画时和上一次比：金币滚动到新数字、掉血闪红、升级闪光、新生效的羁绊亮一下。
+// 面板经常整个重建，所以动画从什么时候开始记在这里，重建后用负的 delay 接着放
+const now = () => performance.now();
+function trackChanges(h) {
+  const t = now(), lv = Object.fromEntries(h.traits().map(x => [x.trait.id, x.lvl]));
+  if (!ui.seen || ui.seen.game !== game) { ui.seen = { game, gold: h.gold, level: h.level, hp: game.players.map(p => p.hp), lv, hurt: {}, up: {}, tick: 0 }; showGold(h.gold); return; }
+  const s = ui.seen;
+  if (s.gold !== h.gold) { rollGold(s.gold, h.gold); s.gold = h.gold; }
+  if (s.level < h.level) pulse('#level-orb', 'up');
+  s.level = h.level;
+  game.players.forEach((p, i) => { const d = s.hp[i] - Math.max(0, p.hp); if (d > 0) { s.hurt[i] = { d, t }; if (p.isHuman) pulse('.hp-crystal', 'hurt'); } s.hp[i] = Math.max(0, p.hp); });
+  let best = -1;
+  for (const id in lv) if (lv[id] > (s.lv[id] ?? -1)) {
+    s.up[id] = t; best = Math.max(best, lv[id]);
+    playAura(h.boardUnits().filter(u => u.card.faction === id || u.card.classes.includes(id)), TRAITS[id].type === 'faction' ? TRAITS[id].color : '#ffe9b8');
+  }
+  if (best >= 0) SFX.play(best >= 1 ? 'trait4' : 'trait');
+  s.lv = lv;
+}
+function pulse(sel, cls) { const el = $(sel); el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function showGold(v) { clearInterval(ui.goldTimer); $('#t-gold').textContent = v; }
+function rollGold(a, b) {
+  clearInterval(ui.goldTimer);
+  const t0 = now(), T = Math.min(420, 120 + Math.abs(b - a) * 30), el = $('#t-gold');
+  pulse('.gold-line', b > a ? 'gain' : 'pay');
+  const step = () => { const p = Math.min(1, (now() - t0) / T); el.textContent = Math.round(a + (b - a) * p); if (p >= 1) clearInterval(ui.goldTimer); };
+  step(); ui.goldTimer = setInterval(step, 30);
+}
+function noGold() { toast('金币不够', 'bad'); SFX.play('error'); pulse('.gold-line', 'short'); }
+
 // ---------------- DOM 面板 ----------------
 function renderUI() {
   const h = game.human;
   if (!h) return;
+  trackChanges(h);
   $('#t-round').textContent = game.round;
   $('#t-hp').textContent = Math.max(0, h.hp);
   $('.hp-crystal').classList.toggle('low', h.hp <= 30);
-  $('#t-gold').textContent = h.gold;
   const it = game.interest(h);
   $('#t-interest').innerHTML = Array.from({ length: CONFIG.maxInterest }, (_, i) => `<i class="${i < it ? 'on' : ''}">${iconSVG('cherry')}</i>`).join('') + `<small>利息 +${it}</small>`;
   $('#t-level').textContent = h.level;
@@ -124,8 +163,6 @@ function renderUI() {
   const lock = $('#btn-lock');
   lock.classList.toggle('on', h.shopLocked);
   lock.firstElementChild.innerHTML = iconSVG(h.shopLocked ? 'lock' : 'unlock');
-  $('#btn-ready em').textContent = game.phase === 'battle' ? (game.intro > 0 ? '跳过动画' : '跳过战斗') : '开始战斗';
-  $('#btn-ready').disabled = game.phase === 'carousel';
   $('#btn-speed').textContent = `×${game.speed}`;
   $('#btn-sound').firstElementChild.innerHTML = iconSVG(SFX.muted ? 'mute' : 'sound');
   $('#btn-stats').disabled = !game.lastStats;
@@ -133,7 +170,7 @@ function renderUI() {
   nx.textContent = game.phase === 'carousel' ? '选秀回合' : game.pve ? '野怪回合' : isPveRound(game.round + 1) ? '下回合 · 野怪' : isCarouselRound(game.round + 1) ? '下回合 · 选秀' : '';
   nx.className = 'next-tag' + (game.pve || game.phase === 'carousel' ? ' now' : '');
   $('#mains').innerHTML = h.mains.map(id => tgHTML(id)).join('');
-  renderShop(); renderTraits(); renderItems(); renderPlayers(); renderLog();
+  renderShop(); renderTraits(); renderItems(); renderPlayers(); renderLog(); updateHud();
   if (game.phase === 'prep' && h.alive) STORE.saveRun(game.serialize());   // 准备阶段的每一步都存，关掉网页能接着打
 }
 
@@ -156,12 +193,12 @@ function renderShop() {
       ${canStar ? '<span class="card-up">可升星</span>' : owned ? `<span class="card-owned">已有 ${owned}</span>` : ''}
       ${h.mains.includes(c.faction) ? '<span class="card-pref" title="偏好阵营">偏好</span>' : ''}`;
     el.onclick = () => {
-      const r = h.buy(i, game.pool);
-      if (r === 'gold') { toast('金币不够', 'bad'); SFX.play('error'); }
+      const had = h.units.map(u => ({ uid: u.uid, card: u.card, pos: { ...u.pos } })), r = h.buy(i, game.pool);
+      if (r === 'gold') noGold();
       else if (r === 'bench') { toast('备战席满了', 'bad'); SFX.play('error'); }
       else if (r === 'soldout') { toast('这张牌已经被买光了', 'bad'); SFX.play('error'); }
-      else if (r.startsWith('star')) { celebrateStar(c, +r.slice(4)); }
-      else SFX.play('buy');
+      else if (r.startsWith('star')) flyCard(el, celebrateStar(c, +r.slice(4), had));
+      else { const u = h.units[h.units.length - 1]; SFX.play('buy'); playAnim(u, 'land', { delay: .17, h: .35 }); flyCard(el, u); }
       hideTip(); renderUI();
     };
     bindTip(el, () => cardTipHTML(c, 1, `卡池剩余 ${game.pool.remaining[c.id]} 份` + (owned ? `，你已有 ${owned} 张` : '')));
@@ -169,24 +206,46 @@ function renderShop() {
   });
 }
 
+// 买下的牌从商店飞到棋子站的地方
+function flyCard(el, u) {
+  if (!u || !el.animate) return;
+  const a = el.getBoundingClientRect(), [x, y] = posToScreen(u.pos), g = document.createElement('div');
+  g.className = 'fly'; g.style.cssText = `left:${a.left}px;top:${a.top}px;width:${a.width}px;height:${a.height}px;border-color:${cardColor(u.card)};background-image:url(${cardArtURL(u.card, 360, 200)})`;
+  document.body.appendChild(g);
+  const dx = x - a.left - a.width / 2, dy = y - tokenR(true) - a.top - a.height / 2, k = tokenR(true) * 2 / a.width;
+  g.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: .75 }], { duration: 190, easing: 'cubic-bezier(.5, 0, .9, .6)', fill: 'forwards' }).onfinish = () => g.remove();
+  setTimeout(() => g.remove(), 600);   // 万一动画没放完（切走标签页之类），也不会留在画面上
+}
+
 function renderTraits() {
   const list = game.human.traits();
   const box = $('#traits');
   if (!list.length) { box.innerHTML = '<div class="empty-hint">场上还没有棋子</div>'; return; }
   box.innerHTML = '';
+  // 生效的羁绊一行一个；还差人的收成一排小标签，免得把下面的装备挤没了
+  const rest = document.createElement('div'); rest.className = 'tr-rest';
   for (const t of list) {
+    if (t.lvl < 0) {
+      const chip = document.createElement('span'); chip.className = 'tr-chip';
+      chip.innerHTML = `${iconSVG(t.trait.id)}<span>${t.trait.name}</span><b>${t.count}/${t.trait.levels[0]}</b>`;
+      bindTip(chip, () => traitTipHTML(t.trait, t.count, t.lvl)); rest.appendChild(chip);
+      continue;
+    }
     const el = document.createElement('div');
-    el.className = `tr ${t.lvl < 0 ? 'off' : 'l' + t.lvl}`;
+    el.className = `tr l${t.lvl}`;
     el.style.setProperty('--c', t.trait.type === 'faction' ? t.trait.color : '#cfc6d8');
     const maxN = t.trait.levels[t.trait.levels.length - 1];
     const pips = Array.from({ length: maxN }, (_, i) => `<i class="${i < t.count ? 'on' : ''}${t.trait.levels.includes(i + 1) ? ' mark' : ''}"></i>`).join('');
     const next = t.trait.levels.find(n => n > t.count);
     if (t.lvl >= 1) el.classList.add('sp');
+    const up = now() - (ui.seen.up[t.trait.id] || -1e9);
+    if (up < 900) { el.classList.add('up'); el.style.setProperty('--dl', -up + 'ms'); }
     el.innerHTML = `<div class="tr-badge">${iconSVG(t.trait.id)}</div>
       <div class="tr-info"><div class="tr-name"><b>${t.trait.name}</b><span>${t.count}${next ? ' / ' + next : ''}</span></div><div class="pips">${pips}</div></div>`;
     bindTip(el, () => traitTipHTML(t.trait, t.count, t.lvl));
     box.appendChild(el);
   }
+  if (rest.children.length) box.appendChild(rest);
 }
 
 function renderItems() {
@@ -213,22 +272,24 @@ function renderPlayers() {
   const vs = game.phase === 'battle' && game.humanMatch && !game.humanMatch.pve ? game.humanMatch.b : null;
   const me = STORE.profile();
   const list = game.players.slice().sort((a, b) => (b.alive - a.alive) || (b.hp - a.hp) || (a.rank - b.rank));
+  const dots = p => `<span class="fd">${p.mains.map(id => `<i style="background:${TRAITS[id].color}"></i>`).join('')}</span>`;
   $('#players').innerHTML = list.map(p => {
     const initial = p.isHuman ? '你' : p.name.replace('AI·', '').slice(0, 1);
-    const cls = [p.isHuman && 'me', p === vs && 'vs', !p.alive && 'dead', p.alive && p.hp <= 30 && 'low'].filter(Boolean).join(' ');
-    return `<div class="pl ${cls}" data-id="${p.id}" style="--c:${AV_COLORS[p.id]}">
-      <div class="av ${p.isHuman ? 'frame-' + me.frame[1] : ''}"><span>${initial}</span></div>
-      <div class="pl-main"><div class="pl-top"><span class="nm">${p.name}</span><span class="hp">${p.alive ? p.hp : '第' + p.rank}</span></div>
-      <div class="bar"><i style="width:${Math.max(0, p.hp)}%"></i></div>
-      <div class="meta"><span>${p.level} 级</span>${p.mains.map(id => `<i style="background:${TRAITS[id].color}"></i>`).join('')}${p.isHuman ? `<span class="ti">${me.title}</span>` : p.items.length ? `<span>装备 ${p.items.length}</span>` : ''}</div></div>
+    const hurt = ui.seen.hurt[p.id], age = hurt ? now() - hurt.t : 1e9;
+    const cls = [p.isHuman && 'me', p === vs && 'vs', !p.alive && 'dead', p.alive && p.hp <= 30 && 'low', age < 2000 && 'hurt'].filter(Boolean).join(' ');
+    return `<div class="pl ${cls}" data-id="${p.id}" style="--c:${AV_COLORS[p.id]};--dl:${-Math.round(Math.min(age, 2000))}ms">
+      <div class="av ${p.isHuman ? 'frame-' + me.frame[1] : ''}"><span>${initial}</span><small>${p.level}</small></div>
+      <div class="pl-main"><div class="pl-top"><span class="nm">${p.name}</span>${p.isHuman ? '' : dots(p)}${age < 2000 ? `<i class="loss">−${hurt.d}</i>` : ''}<span class="hp">${p.alive ? p.hp : `第 ${p.rank}`}</span></div>
+      <div class="bar"><i style="width:${Math.max(0, p.hp)}%"></i></div>${p.isHuman ? `<div class="ti">${me.title}${dots(p)}</div>` : ''}</div>
     </div>`;
   }).join('');
   $$('#players .pl').forEach(el => bindTip(el, () => playerTipHTML(game.players[+el.dataset.id])));
+  $$('#players .loss').forEach(el => { el.onanimationend = () => el.remove(); });   // 淡出后把位置让回给名字
 }
 function playerTipHTML(p) {
   const board = p.alive ? p.boardUnits() : (p.lastBoard || []);
   const tr = p.alive ? p.traits().filter(t => t.lvl >= 0).map(t => `${t.trait.name}${t.count}`).join(' · ') : '';
-  return `<div class="tip-sec tip-player"><h4>${p.name}</h4><div class="sub">等级 ${p.level} · 生命 ${Math.max(0, p.hp)} · ${p.streak > 1 ? p.streak + ' 连胜' : p.streak < -1 ? -p.streak + ' 连败' : '无连胜'}</div>
+  return `<div class="tip-sec tip-player"><h4>${p.name}</h4><div class="sub">偏好：${p.mains.map(id => TRAITS[id].name).join('、')}${p.items.length ? ` · 没穿的装备 ${p.items.length} 件` : ''}</div><div class="sub">等级 ${p.level} · 生命 ${Math.max(0, p.hp)} · ${p.streak > 1 ? p.streak + ' 连胜' : p.streak < -1 ? -p.streak + ' 连败' : '无连胜'}</div>
     ${tr ? `<div class="sub">羁绊：${tr}</div>` : ''}
     <div class="mini-board">${board.map(u => `<span class="mini tier-${u.card.tier}" style="background-image:url(${cardArtURL(u.card, 120, 120)})"><em>${starsText(u.card, u.star)}</em></span>`).join('') || '<span class="sub">场上没有棋子</span>'}</div></div>`;
 }
@@ -245,6 +306,7 @@ function renderLog() {
 function updateBattleMode(dt) {
   const m = game.phase === 'battle' ? game.humanMatch : null, on = !!m;
   S.camTarget = on ? 1 : 0;
+  document.body.classList.toggle('carousel-mode', game.phase === 'carousel');   // 选秀时收起商店，给那一排牌腾地方
   if (document.body.classList.contains('battle-mode') !== on) {
     document.body.classList.toggle('battle-mode', on);
     hideTip(); S.hoverUnit = null;
@@ -272,7 +334,7 @@ function updateBattleMode(dt) {
     const cnt = `存活 ${real.filter(u => !u.dead).length}/${real.length}`, c = el.querySelector('.bh-cnt');
     if (c.textContent !== cnt) c.textContent = cnt;
   });
-  const t = game.intro > 0 ? '准备' : b.over ? '结束' : Math.max(0, Math.ceil(CONFIG.battleTimeLimit - b.time)) + ' 秒';
+  const t = isPaused() ? '暂停' : game.intro > 0 ? '准备' : b.over ? '结束' : Math.max(0, Math.ceil(CONFIG.battleTimeLimit - b.time)) + ' 秒';
   const tm = $('#battle-hud .bh-time');
   if (tm.textContent !== t) tm.textContent = t;
 }
@@ -293,38 +355,44 @@ function updateHud() {
     battle = true;
   } else if (game.phase === 'over') t = '本局结束';
   else t = '选择偏好阵营';
+  if (GUIDE.holding() && !ui.paused) t = '新手引导 · 倒计时先停着';
+  if (ui.paused) t = game.phase === 'prep' ? `已暂停 · 准备阶段还剩 ${Math.max(0, Math.ceil(game.timer))} 秒` : '已暂停 · 按 P 继续';
   const el = $('#phase');
   if (el.textContent !== t) el.textContent = t;
   $('#phase-fill').style.width = `${Math.max(0, fill) * 100}%`;
   $('.phase-bar').classList.toggle('battle', battle);
   $('.phase-bar').classList.toggle('urgent', game.phase === 'prep' && game.timer < 8);
-  const rl = game.phase === 'battle' ? (game.intro > 0 ? '跳过动画' : '跳过战斗') : '开始战斗';
+  const left = game.phase === 'prep' ? Math.ceil(game.timer) : 0;   // 最后 5 秒，一秒敲一下
+  if (ui.seen && left !== ui.seen.tick) { ui.seen.tick = left; if (left > 0 && left <= 5 && !isPaused() && !GUIDE.holding()) SFX.play('tick'); }
+  const over = battle && game.humanMatch.battle.over;
+  const rl = over ? '结算中' : battle ? (game.intro > 0 ? '跳过动画' : '跳过战斗') : game.phase === 'carousel' ? '选秀中' : '开始战斗';
   const re = $('#btn-ready em');
   if (re.textContent !== rl) re.textContent = rl;
+  $('#btn-ready').disabled = over || !['prep', 'battle'].includes(game.phase);
+  const pb = $('#btn-pause'), icon = ui.paused ? 'play' : 'pause';
+  if (pb.dataset.icon !== icon) { pb.dataset.icon = icon; pb.firstElementChild.innerHTML = iconSVG(icon); pb.title = ui.paused ? '继续（P）' : '暂停（P）'; pb.classList.toggle('on', ui.paused); }
+  pb.disabled = !isLive();
+  if (ui.tipOwner && !ui.tipOwner.isConnected) hideTip();
 }
 
 // ---------------- 操作 ----------------
-// 升星：3 星有专门的庆祝（金色粒子从棋子身上炸开）
-function celebrateStar(card, star) {
+// 升星：另外几张飞过来合成一张（动画在 scene.js 的 drawPrepToken）。had 是合成前手里的棋子
+function celebrateStar(card, star, had = []) {
   game.log(`${card.name} 升到 ${star} 星`);
   if (star === 3) game.star3.add(card.id);
-  if (star < 3) { toast(`${card.name} 升到 <b>${star} 星</b>`, 'good'); SFX.play('star'); return; }
-  toast(`★★★ <b>${card.name}</b> 升到 3 星！`, 'good big');
-  SFX.play('star3');
-  const u = game.human.units.find(x => x.card.id === card.id && x.star === 3);
-  if (u) {
-    const [x, y] = posToScreen(u.pos), cy = y - tokenR(u.pos.type === 'bench') * 1.1;
-    burst(x, cy, '#ffd36a', 40, { speed: 220, life: 1, size: 4 });
-    burst(x, cy, '#fff3cf', 20, { speed: 140, life: .8, size: 4, kind: 'shard', grav: 260, up: 160 });
-    S.shake = Math.max(S.shake, 4);
-  }
+  toast(star === 3 ? `★★★ <b>${card.name}</b> 升到 3 星！` : `${card.name} 升到 <b>${star} 星</b>`, star === 3 ? 'good big' : 'good');
+  SFX.play(star === 3 ? 'star3' : 'star');
+  const u = game.human.units.find(x => x.card.id === card.id && x.star === star);
+  if (u) playAnim(u, 'merge', { T: star === 3 ? MERGE3_T : MERGE_T, from: had.filter(x => x.card.id === card.id && !game.human.units.some(y => y.uid === x.uid)).map(x => [...posToScreen(x.pos), x.pos.type === 'bench']) });
+  return u;
 }
 
 function sellUnit(u) {
   const h = game.human;
   if (!u || !h.units.includes(u)) return;
   if (u.pos.type === 'board' && game.phase !== 'prep') { toast('战斗中不能卖场上的棋子', 'bad'); return; }
-  const v = h.sell(u, game.pool);
+  const v = h.sell(u, game.pool), [x, y] = posToScreen(u.pos);
+  burst(x, y - tokenR(true), '#ffd36a', 12, { speed: 110, life: .5, size: 3, grav: 200, up: 90 });
   toast(`卖掉 ${u.card.name}，<b>+${v}</b> 金`);
   SFX.play('sell');
   S.hoverUnit = null; hideTip(); renderUI();
@@ -334,7 +402,7 @@ function doRefresh() {
   if (game.human.refresh(game.pool)) {
     SFX.play('refresh'); renderUI();
     const shop = $('#shop'); shop.classList.remove('roll'); void shop.offsetWidth; shop.classList.add('roll');
-  } else { toast('金币不够', 'bad'); SFX.play('error'); }
+  } else noGold();
 }
 function doBuyXp() {
   if (game.phase === 'setup' || game.phase === 'over') return;
@@ -343,9 +411,12 @@ function doBuyXp() {
     if (game.human.level > lv) { toast(`升到 <b>${game.human.level} 级</b>，可多上 1 人`, 'good'); SFX.play('levelup'); }
     else SFX.play('xp');
     renderUI();
-  } else { toast(game.human.level >= CONFIG.maxLevel ? '已经满级' : '金币不够', 'bad'); SFX.play('error'); }
+  } else if (game.human.level >= CONFIG.maxLevel) { toast('已经满级', 'bad'); SFX.play('error'); }
+  else noGold();
 }
+function togglePause() { if (!isLive()) return; setPaused(!ui.paused); SFX.play('click'); }
 function doReady() {
+  setPaused(false);   // 暂停时点开始或跳过，就当是继续
   if (game.phase === 'prep') game.startBattles();
   else if (game.phase === 'battle' && game.intro > 0) game.intro = 0;
   else if (game.phase === 'battle') game.skipBattle();
@@ -400,7 +471,16 @@ function itemDragEnd() {
     toast(`合成了【${ITEMS[r.made].name}】`, 'good'); game.log(`${u.card.name} 合成了 ${ITEMS[r.made].name}`); SFX.play('forge');
     const [x, y] = posToScreen(u.pos); burst(x, y - tokenR() * 1.1, ITEMS[r.made].color, 26, { speed: 140, life: .7, size: 3.5 });
   } else SFX.play('equip');
+  if (r.ok) playAnim(u, 'punch');
   renderUI();
+}
+
+// 拖到一半被打断（开战、打开面板、换了一局）：把手里的东西放回原处
+function cancelDrag() {
+  if (ui.itemDrag && ui.itemDrag.ghost) ui.itemDrag.ghost.remove();
+  ui.drag = ui.itemDrag = null; S.dropCell = S.itemTarget = null;
+  $('#dock').classList.remove('dragging', 'drop');
+  if (S.cv) S.cv.style.cursor = 'default';
 }
 
 function bindInput() {
@@ -453,9 +533,9 @@ function bindInput() {
       if (c && c.type === 'board' && game.phase !== 'prep') toast('战斗中不能调整场上的棋子', 'bad');
       return;
     }
-    const r = game.human.moveUnit(d.unit, cell);
+    const other = game.human.unitAt(cell), r = game.human.moveUnit(d.unit, cell);
     if (r === 'cap') { toast(`场上最多 ${game.human.boardCap()} 人，升级才能多上`, 'bad'); SFX.play('error'); }
-    else if (r) SFX.play('drop');
+    else if (r) { playAnim(d.unit, 'land', { h: .15, fall: .06 }); if (other) playAnim(other, 'punch'); }
     renderUI();
   });
   cv.addEventListener('contextmenu', e => {
@@ -463,18 +543,17 @@ function bindInput() {
     sellUnit(humanTokenAt(e.clientX, e.clientY));
   });
   window.addEventListener('keydown', e => {
-    if (e.target.tagName === 'SELECT') return;
-    if (e.target.tagName === 'INPUT') return;
-    if (e.key.toLowerCase() === 'm') { toggleSound(); return; }
-    if (e.key === 'Escape') {   // 有弹窗先关弹窗，没有就打开菜单
-      const b = !$('#modal').classList.contains('hidden') && $('#modal-box [data-esc]');
-      if (b) b.click(); else if (!TITLE.on && $('#modal').classList.contains('hidden')) MENU.open();
-      return;
-    }
-    if (TITLE.on) { TITLE.key(e); return; }
-    if ( !$('#modal').classList.contains('hidden') || !game.human || game.phase === 'setup' || game.phase === 'over') return;
+    // 有面板开着时按键由 layer.js 处理，到不了这里。Ctrl+D、Ctrl+F 是浏览器自己的快捷键，不能算刷新和买经验
+    if (['SELECT', 'INPUT'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'd') doRefresh();
+    if (e.repeat && ['m', 'p', ' ', 'escape'].includes(k)) { e.preventDefault(); return; }   // 按住不放只算一次，免得空格一路跳过整场战斗
+    if (k === 'm') { toggleSound(); return; }
+    if (TITLE.on) { TITLE.key(e); return; }
+    if (k === 'escape') { MENU.open(); return; }
+    if (!isLive()) return;
+    if (k === 'enter' && GUIDE.step && e.target.tagName !== 'BUTTON') GUIDE.next();
+    else if (k === 'p') togglePause();
+    else if (k === 'd') doRefresh();
     else if (k === 'f') doBuyXp();
     else if (k === 'e') { if (S.hoverUnit && game.human.units.includes(S.hoverUnit)) sellUnit(S.hoverUnit); }
     else if (k === ' ') { e.preventDefault(); doReady(); }
@@ -488,6 +567,7 @@ function bindInput() {
   };
   $('#btn-ready').onclick = doReady;
   $('#btn-speed').onclick = () => { game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 4 : 1; STORE.setting('speed', game.speed); renderUI(); };
+  $('#btn-pause').onclick = togglePause;
   $('#btn-menu').onclick = () => MENU.open();
   $('#btn-sound').onclick = toggleSound;
   $('#btn-pool').onclick = showPoolModal;
@@ -502,36 +582,42 @@ function bindInput() {
     fs.blur(); renderUI();
   };
   // 按钮统一的点击音（商店卡牌有自己的音）
-  document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('#btn-sound')) SFX.play('click'); }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (!b.matches('#btn-sound, #btn-pause')) SFX.play('click');
+    if (e.detail && b.closest('#app')) b.blur();   // 鼠标点过的按钮不留焦点，否则接着按空格会再按它一次
+  }, true);
+  // 切到别的标签页或最小化：停住等你回来
+  document.addEventListener('visibilitychange', () => { if (document.hidden && STORE.setting('autoPause') && !LAYER.top()) setPaused(true); });
 }
 function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '声音已关闭' : '声音已打开'); renderUI(); TITLE.sync(); }
 
 // ---------------- 弹窗 ----------------
-function openModal(html, cls = '') { const b = $('#modal-box'); b.className = cls; b.innerHTML = html; $('#modal').classList.remove('hidden'); hideTip(); }
-function closeModal() { $('#modal').classList.add('hidden'); hideTip(); }
-
 // 选偏好阵营。onCancel：退回主界面；dropRound：开始后会放弃的那一局停在第几回合
 function showStartModal(onStart, onCancel, dropRound = 0) {
   const pool = game.pool, sel = [], need = CONFIG.mainFactionCount;
-  openModal(`
-    <div class="modal-head"><h2>选择偏好阵营</h2>
-      <p>挑 ${need} 个。之后商店里约 ${CONFIG.mainFactionChance * 100}% 的牌会从这两个阵营里出。偏好只影响商店，不加属性。</p>
-      <button id="pf-chip" class="pf-chip"></button></div>
-    <div class="pool-line"><span class="lbl">本局卡池</span>
+  const back = () => { closeModal(); onCancel(); };
+  openModal({
+    title: '选择偏好阵营', cls: 'wide start', onEsc: back,
+    sub: (STORE.setting('guide') ? '第一次玩不用纠结，挑两个顺眼的就行。' : '') + `挑 ${need} 个。之后商店里约 ${CONFIG.mainFactionChance * 100}% 的牌会从这两个阵营里出。偏好只影响商店，不加属性。`,
+    extra: '<button id="pf-chip" class="pf-chip"></button>',
+    body: `<div class="pool-line"><span class="lbl">本局卡池</span>
       ${['B', 'A', 'S'].map(t => `<span class="tier-chip tier-${t}"><b>${pool.counts[t]}</b> 种${TIER_NAME[t]}<small>每种 ${CONFIG.copies[t]} 份</small></span>`).join('')}
     </div>
     <div class="faction-grid">${FACTIONS.map(f => {
       const n = pool.factionCount(f.id);
       return `<button class="fcard" data-id="${f.id}" style="--c:${f.color}">
-        <div class="fcard-art" style="background-image:url(${factionArtURL(f.id, 240, 150)})"><b>${f.name}</b></div>
+        <div class="fcard-art" style="background-image:url(${factionArtURL(f.id, 460, 122)})"><b>${f.name}</b></div>
         <div class="fcard-body"><div class="scope">${f.scope === 'team' ? '加成全队' : '加成本阵营'} · 本局 B${n.B} A${n.A}${n.S ? ' S' + n.S : ''}</div>
           ${f.levels.map((lv, i) => `<div class="lv"><span>${lv}</span>${describeBuff(f.buffs[i])}</div>`).join('')}
           <div class="sp"><b>4 ${f.special.name}</b>${specialDesc(f)}</div></div>
         <span class="stamp">已选</span>
       </button>`;
-    }).join('')}</div>
-    <div class="modal-foot stick"><button id="btn-back" class="btn-ghost" data-esc>返回主界面</button>${dropRound ? `<span class="drop-warn">开始后，停在第 ${dropRound} 回合的那一局会被放弃</span>` : ''}<span id="sel-hint" class="hint">还没选</span>
-      <button id="btn-start" class="btn-primary" disabled><em>开始对局</em></button></div>`, 'wide');
+    }).join('')}</div>`,
+    foot: `<button id="btn-back" class="btn-ghost">返回主界面</button>${dropRound ? `<span class="drop-warn">开始后，停在第 ${dropRound} 回合的那一局会被放弃</span>` : ''}<span id="sel-hint" class="hint">还没选</span>
+      <button id="btn-start" class="btn-primary" disabled><em>开始对局</em></button>`,
+  });
   $$('.fcard').forEach(btn => {
     btn.onclick = () => {
       const id = btn.dataset.id, k = sel.indexOf(id);
@@ -550,7 +636,7 @@ function showStartModal(onStart, onCancel, dropRound = 0) {
   };
   chip(); $('#pf-chip').onclick = () => PROFILE.open(); document.addEventListener('profile-closed', chip);
   $('#btn-start').onclick = () => { closeModal(); onStart(sel.slice()); };
-  $('#btn-back').onclick = () => { closeModal(); onCancel(); };
+  $('#btn-back').onclick = back;
 }
 
 function showPoolModal() {
@@ -564,11 +650,9 @@ function showPoolModal() {
     }).join('');
     return `<div class="pool-tier"><h3 class="tier-${tier}"><span class="t">${tier}</span>${TIER_NAME[tier]}<small>${pool.byTier[tier].length} 种</small></h3>${rows}</div>`;
   }).join('');
-  openModal(`<div class="modal-head"><h2>本局卡池</h2><p>数字是剩余份数。绿色是你有的，划掉的已经卖光。</p></div>
-    ${tiers}<div class="modal-foot"><button id="btn-close" class="btn-ghost" data-esc>关闭</button></div>`, 'wide');
+  openModal({ title: '本局卡池', sub: '数字是剩余份数。绿色是你有的，划掉的已经卖光。', body: tiers, cls: 'wide' });
   const byId = Object.fromEntries(pool.cards.map(c => [c.id, c]));
   $$('.pc').forEach(ch => bindTip(ch, () => cardTipHTML(byId[ch.dataset.id])));
-  $('#btn-close').onclick = closeModal;
 }
 
 // 战斗统计：双方每个棋子的输出 / 承伤 / 治疗
@@ -586,25 +670,24 @@ function statsTableHTML(st) {
     <div class="st-grid">${side(st.units.filter(u => u.side === 0), '你的阵容', PAL.ally)}${side(st.units.filter(u => u.side === 1), st.opp, PAL.enemy)}</div>`;
 }
 function showStatsModal(st) {
-  openModal(`<div class="modal-head"><h2>战斗统计</h2><p>第 ${st.round} 回合 · 对手：${st.opp} · ${st.result}</p></div>
-    ${statsTableHTML(st)}<div class="modal-foot"><button id="btn-close" class="btn-ghost" data-esc>关闭</button></div>`, 'wide');
-  $('#btn-close').onclick = closeModal;
+  openModal({ title: '战斗统计', sub: `第 ${st.round} 回合 · 对手：${st.opp} · ${st.result}`, body: statsTableHTML(st), cls: 'wide' });
 }
 
 // 打完一局：名次 + 档案经验 + 回顾。res 是 STORE.recordMatch 的返回值
 function showGameOver(res, onAgain, onHome) {
   const rec = res.rec, a = res.after, up = a.level > res.before.level;
   $('#toast').className = 'hidden';   // 上一条提示（比如战利品）会盖住名次，先收起
-  openModal(`<div class="over">
-    <div class="over-rank" style="--sc:${rankColor(rec.rank)}"><small>最终名次</small><b>${rec.rank}</b><em>${rankWord(rec.rank)}</em></div>
-    <p class="over-sub">撑了 ${rec.round} 个回合 · 最后 ${rec.level} 级</p>
+  const home = () => { closeModal(); onHome(); };
+  openModal({ cls: 'wide', onEsc: home, body: `<div class="over">
+    <div class="over-top"><div class="over-rank" style="--sc:${rankColor(rec.rank)}"><small>最终名次</small><b>${rec.rank}</b><em>${rankWord(rec.rank)}</em></div>
+    <div class="over-side"><p class="over-sub">撑了 ${rec.round} 个回合 · 最后 ${rec.level} 级</p>
     <div class="over-xp">${avatarHTML(STORE.profile())}<div><div class="xr"><b>Lv.${a.level}${up ? '<em>升级！</em>' : ''}</b><span>+${rec.xp} 经验 · ${a.xp} / ${a.need}</span></div>
       <div class="pf-bar"><i style="width:${Math.min(100, a.xp / a.need * 100)}%"></i></div>
-      ${res.newTitles.length ? `<small>解锁称号：${res.newTitles.join('、')}</small>` : ''}</div></div>
-    ${recapHTML(rec)}
-    <div class="modal-foot center"><button id="btn-home" class="btn-ghost" data-esc>回到主界面</button><button id="btn-history" class="btn-ghost">对战记录</button><button id="btn-again" class="btn-primary"><em>再来一局</em></button></div></div>`, 'wide');
+      ${res.newTitles.length ? `<small>解锁称号：${res.newTitles.join('、')}</small>` : ''}</div></div></div></div>
+    ${recapHTML(rec)}</div>`,
+    foot: '<button id="btn-home" class="btn-ghost">回到主界面</button><button id="btn-history" class="btn-ghost">对战记录</button><button id="btn-again" class="btn-primary"><em>再来一局</em></button>' });
   $('#btn-again').onclick = () => { closeModal(); onAgain(); };
-  $('#btn-home').onclick = () => { closeModal(); onHome(); };
+  $('#btn-home').onclick = home;
   $('#btn-history').onclick = () => PROFILE.open('matches');
   SFX.play(rec.rank <= 4 ? 'win' : 'lose');
 }
@@ -616,10 +699,11 @@ function renderCarousel() {
   const c = game.carousel;
   if (game.phase !== 'carousel' || !c) { if (el) { el.remove(); hideTip(); } return; }
   if (!el) { el = document.createElement('div'); el.id = 'carousel'; $('#app').appendChild(el); }
-  const cur = c.order[c.idx];
+  const cur = c.order[c.idx], mine = c.options.find(o => o.by && o.by.isHuman);
+  const got = mine ? `你拿到了 ${mine.card.name} + ${ITEMS[mine.item].name}` : '';
   el.className = c.humanTurn ? 'my-turn' : '';
   el.innerHTML = `
-    <div class="cr-head"><h2>选 秀</h2><p>${c.done ? '挑选完毕' : c.humanTurn ? '轮到你了：挑一张牌，连同它的装备部件一起拿走' : `${cur ? cur.name : ''} 正在挑选…`}</p>
+    <div class="cr-head"><h2>选 秀</h2><p>${c.done ? got || '挑选完毕' : c.humanTurn ? '轮到你了：挑一张牌，连同它的装备部件一起拿走' : got ? got + '，其他玩家还在挑' : `${cur ? cur.name : ''} 正在挑选…`}</p>
       <div class="cr-timer"><i id="cr-fill"></i></div></div>
     <div class="cr-order">${c.order.map((p, i) => `<span class="${i < c.idx ? 'done' : i === c.idx && !c.done ? 'cur' : ''} ${p.isHuman ? 'me' : ''}" style="--c:${AV_COLORS[p.id]}">${p.isHuman ? '你' : p.name.replace('AI·', '').slice(0, 1)}<small>${p.hp}</small></span>`).join('<em>›</em>')}</div>
     <div class="cr-cards" style="--cols:${c.options.length > 6 ? Math.ceil(c.options.length / 2) : c.options.length}">${c.options.map((o, k) => o.card ? `
@@ -634,7 +718,7 @@ function renderCarousel() {
     card.onclick = () => {
       if (!c.humanTurn || o.by) return;
       hideTip();
-      if (game.carouselPick(game.human, o)) { SFX.play('loot'); toast(`拿到 ${o.card.name} + ${ITEMS[o.item].name}`, 'good'); }
+      if (game.carouselPick(game.human, o)) SFX.play('loot');   // 拿到了什么，标题下面那行会写
     };
   });
   if (c.humanTurn && !el.dataset.dinged) { SFX.play('turn'); el.dataset.dinged = 1; }

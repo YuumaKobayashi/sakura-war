@@ -1,6 +1,6 @@
 'use strict';
 /* =========================================================
- * audio.js —— 音效全部用 WebAudio 现场合成，不需要音频文件
+ * audio.js —— 音效全部用 WebAudio 现场合成，不需要音频文件。操作和结算的提示音用 music.js 里的筝和鼓，战斗里的打击声自己合成
  *   SFX.play(name)  播放一个音效
  *   SFX.setMuted(b) 总静音，音乐也听它的（记在 localStorage）
  *   SFX.setVolume(v) 音量 0–100（由设置面板保存）
@@ -8,7 +8,7 @@
  * ========================================================= */
 
 const SFX = (() => {
-  let ac = null, master = null, noiseBuf = null, volume = 50;
+  let ac = null, master = null, noiseBuf = null, volume = 50, kit = null;
   const last = {};   // 同一个音效的节流
   const api = { muted: localStorage.getItem('98-muted') === '1' };
 
@@ -23,6 +23,8 @@ const SFX = (() => {
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    kit = { dry: master, wet: ac.createGain() };   // 和乐器用同一套混响，挂在音效的音量下面
+    const room = MUSIC.room(ac); kit.wet.connect(room); room.connect(master);
     MUSIC.attach(ac);
     return true;
   }
@@ -55,20 +57,40 @@ const SFX = (() => {
   }
   const chord = (notes, o = {}) => notes.forEach((f, i) => tone({ f, t: (o.step || 0) * i, dur: o.dur || .3, vol: o.vol || .12, type: o.type || 'triangle' }));
 
+  // 借 music.js 的乐器：打击乐、筝。音高用 MIDI 编号（62 = D4），和背景音乐同一套音阶，叠在一起不打架
+  const hit = (name, t = 0, vel = 1, rate = 1) => MUSIC.inst.hit(ac, kit, ac.currentTime + .003 + t, name, vel, rate);
+  const koto = (m, t = 0, vel = .6, dur = .35, o) => MUSIC.inst.pluck(ac, kit, ac.currentTime + .003 + t, 'koto', m, dur, vel, 0, o);
+  const run = (notes, step, vel = .5, t = 0) => notes.forEach((m, i) => koto(m, t + i * step, vel * (.6 + .4 * i / notes.length), i === notes.length - 1 ? .9 : .2));
+
   const SOUNDS = {
     click:   () => tone({ f: 900, f2: 700, type: 'triangle', dur: .05, vol: .12 }),
     pick:    () => tone({ f: 500, f2: 750, type: 'sine', dur: .08, vol: .12 }),
     drop:    () => { noise({ dur: .07, vol: .25, f: 900, q: 2 }); tone({ f: 220, f2: 140, dur: .1, vol: .2 }); },
-    buy:     () => { tone({ f: 1320, type: 'triangle', dur: .12, vol: .14 }); tone({ f: 1760, type: 'triangle', t: .05, dur: .18, vol: .12 }); },
+    buy:     () => { koto(74, 0, .5, .15); koto(81, .055, .6, .4); },
+    land:    () => { hit('nagado', 0, .4, 1.25); noise({ dur: .06, vol: .1, f: 900, q: 2 }); },
     sell:    () => { for (let i = 0; i < 4; i++) tone({ f: 2200 + i * 300, type: 'triangle', t: i * .04, dur: .09, vol: .08 }); },
     refresh: () => { noise({ dur: .22, vol: .18, f: 600, f2: 3000, q: 1.5 }); tone({ f: 600, f2: 1200, type: 'sine', dur: .2, vol: .06 }); },
-    xp:      () => tone({ f: 660, f2: 990, type: 'sine', dur: .18, vol: .12 }),
-    levelup: () => chord([523, 659, 784, 1046], { step: .07, dur: .45, vol: .12 }),
-    star:    () => { chord([784, 988, 1175, 1568], { step: .06, dur: .5, vol: .12 }); noise({ t: .1, dur: .5, vol: .06, f: 6000, type: 'highpass' }); },
+    xp:      () => koto(69, 0, .55, .4, { slide: true }),
+    levelup: () => { run([62, 67, 69, 74, 79], .055, .7); hit('tsuzumi', .22, .9); hit('suzu', .24, .5); },
+    // 升星：先是牌聚过来的一串上行，再是合上的那一下（画面上也是 MERGE_T 秒后合上）
+    star:    () => { run([67, 69, 70, 74], .055, .6); hit('hyoshi', .23, .7); hit('suzu', .24, .8); koto(74, .24, .7, .6); koto(86, .255, .7, .9); },
+    star3:   () => { run([62, 63, 67, 69, 70, 74, 75, 79, 81, 82], .046, .8); hit('odaiko', .5, 1); hit('kan', .5, .7); hit('suzu', .52, 1); hit('suzu', .8, .6); [62, 69, 74, 81, 86].forEach((m, i) => koto(m, .5 + i * .02, .8, 1.8)); },
+    // 羁绊：凑够人数响一声铃，解锁特效时加一记鉦
+    trait:   () => { hit('suzu', 0, .7); koto(69, .02, .5, .6); koto(74, .06, .6, .8); },
+    trait4:  () => { hit('suzu', 0, 1); hit('kane', 0, .8); hit('nagado', 0, .6); koto(69, .02, .6, .7); koto(74, .07, .6, .8); koto(81, .12, .7, 1.1); },
     equip:   () => { noise({ dur: .08, vol: .2, f: 3000, q: 4 }); tone({ f: 1200, f2: 900, type: 'square', dur: .06, vol: .04 }); },
-    forge:   () => { noise({ dur: .3, vol: .25, f: 2500, q: 6 }); chord([392, 523, 784], { step: .05, dur: .6, vol: .1 }); },
+    forge:   () => { noise({ dur: .3, vol: .2, f: 2500, q: 6 }); hit('kane', 0, 1, .8); hit('kane', .12, .9); koto(69, .12, .6, .5); koto(74, .15, .7, 1); },
     error:   () => { tone({ f: 200, type: 'square', dur: .09, vol: .06, filter: { f: 900 } }); tone({ f: 160, type: 'square', t: .08, dur: .12, vol: .06, filter: { f: 900 } }); },
-    battle:  () => { tone({ f: 70, f2: 40, type: 'sine', dur: .9, vol: .45 }); noise({ dur: .6, vol: .2, f: 300, q: .7, type: 'lowpass' }); tone({ f: 220, type: 'sawtooth', t: .05, dur: .5, vol: .05, filter: { f: 1200 } }); },
+    // 开战：拍子木由慢到快（scene.js 的 INTRO_CUES 一下一下叫），徽记砸下来一声大太鼓，动画放完再一声就打起来
+    clap:    () => hit('hyoshi', 0, .9),
+    don:     () => { hit('odaiko', 0, 1); hit('nagado', 0, .5, .9); },
+    fight:   () => { hit('odaiko', 0, .9); hit('kan', 0, .8); hit('nagado', .11, .6); hit('odaiko', .2, .7, 1.1); },
+    tick:    () => hit('ka', 0, .8),
+    guide:   () => { koto(69, 0, .45, .3); koto(70, .09, .4, .7); },   // 引导换了一步
+    // 一回合的结果
+    roundwin:  () => { hit('nagado', 0, .7); hit('odaiko', .14, .9); hit('suzu', .16, .8); [69, 74, 81].forEach((m, i) => koto(m, .14 + i * .03, .7, 1)); },
+    roundlose: () => { hit('odaiko', 0, .8, .85); koto(70, .05, .6, .5); koto(69, .38, .55, 1.2); },
+    rounddraw: () => { hit('hyoshi', 0, .7); koto(69, .05, .5, .8); },
     hit:     () => noise({ dur: .05, vol: .12, f: 1800 + Math.random() * 1200, q: 3 }),
     crit:    () => { noise({ dur: .09, vol: .22, f: 2600, q: 2 }); tone({ f: 180, f2: 90, dur: .12, vol: .15 }); },
     shot:    () => noise({ dur: .07, vol: .06, f: 4000, f2: 1500, q: 2 }),
@@ -76,10 +98,10 @@ const SFX = (() => {
     boom:    () => { tone({ f: 120, f2: 40, type: 'sine', dur: .45, vol: .35 }); noise({ dur: .4, vol: .22, f: 800, f2: 200, q: .8, type: 'lowpass' }); },
     heal:    () => chord([880, 1108, 1318], { step: .05, dur: .35, vol: .06, type: 'sine' }),
     death:   () => { noise({ dur: .35, vol: .2, f: 1200, f2: 300, q: 1 }); tone({ f: 300, f2: 80, type: 'triangle', dur: .35, vol: .12 }); },
-    win:     () => chord([523, 659, 784, 1046, 1318], { step: .09, dur: .7, vol: .12 }),
-    lose:    () => chord([392, 349, 311, 262], { step: .14, dur: .6, vol: .1, type: 'sawtooth' }),
-    loot:    () => { chord([1046, 1318, 1568, 2093], { step: .05, dur: .4, vol: .08 }); noise({ t: .05, dur: .4, vol: .05, f: 7000, type: 'highpass' }); },
-    turn:    () => chord([660, 880], { step: .1, dur: .3, vol: .1 }),
+    win:     () => { run([62, 67, 69, 74, 75, 79, 81, 86], .09, .8); hit('odaiko', .72, 1); hit('suzu', .74, 1); hit('odaiko', 1.0, .7); [62, 69, 74].forEach(m => koto(m, .72, .7, 1.8)); },
+    lose:    () => { [74, 70, 69, 67, 63].forEach((m, i) => koto(m, i * .2, .6, .5)); koto(62, 1.05, .7, 1.8); hit('odaiko', 1.05, .6, .85); },
+    loot:    () => { hit('suzu', 0, .9); run([74, 79, 81, 86], .05, .6, .03); },
+    turn:    () => { hit('hyoshi', 0, .7); hit('hyoshi', .16, .9); },
     // 技能
     zap:     () => { noise({ dur: .12, vol: .16, f: 5200, q: 6 }); tone({ f: 1800, f2: 600, type: 'square', dur: .1, vol: .035, filter: { f: 4000 } }); },
     taunt:   () => { tone({ f: 110, f2: 70, type: 'sawtooth', dur: .45, vol: .14, filter: { f: 600, q: 3 } }); noise({ dur: .35, vol: .14, f: 400, q: 1.2 }); },
@@ -89,7 +111,6 @@ const SFX = (() => {
     volley:  () => { for (let i = 0; i < 3; i++) noise({ t: i * .05, dur: .08, vol: .1, f: 4500, f2: 1600, q: 2 }); },
     drain:   () => { tone({ f: 220, f2: 520, type: 'triangle', dur: .5, vol: .08 }); tone({ f: 227, f2: 530, type: 'sine', dur: .5, vol: .06 }); },
     curse:   () => { tone({ f: 330, f2: 160, type: 'sawtooth', dur: .6, vol: .05, filter: { f: 900, q: 6 } }); tone({ f: 349, f2: 170, type: 'sawtooth', dur: .6, vol: .04, filter: { f: 900, q: 6 } }); },
-    star3:   () => { chord([523, 659, 784, 1046, 1318, 1568], { step: .07, dur: .9, vol: .12 }); tone({ f: 65, f2: 45, dur: 1, vol: .3 }); noise({ t: .2, dur: .9, vol: .07, f: 7000, type: 'highpass' }); },
   };
   const THROTTLE = { hit: .04, shot: .05, crit: .06, heal: .1, cast: .06, death: .05, click: .03, zap: .05, volley: .08, whirl: .1 };
 

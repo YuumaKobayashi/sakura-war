@@ -322,14 +322,7 @@ class Game {
     // 淘汰：血量越低名次越靠后
     let aliveCount = this.alive().length;
     const dead = this.alive().filter(p => p.hp <= 0).sort((a, b) => a.hp - b.hp);
-    for (const p of dead) {
-      p.rank = aliveCount--;
-      p.alive = false;
-      p.hp = 0;
-      p.lastBoard = p.boardUnits().map(u => ({ card: u.card, star: u.star, items: u.items.slice() }));
-      p.returnAll(this.pool);
-      this.log(`${p.name} 被淘汰，第 ${p.rank} 名`);
-    }
+    for (const p of dead) this.eliminate(p, aliveCount--);
 
     const alive = this.alive();
     if (alive.length <= 1) {
@@ -340,6 +333,27 @@ class Game {
     } else {
       this.phase = 'between';
     }
+    this.onChange();
+  }
+
+  // 出局：记下名次和最后的阵容，手里的牌全部还给卡池
+  eliminate(p, rank) {
+    p.rank = rank;
+    p.alive = false;
+    p.hp = 0;
+    p.lastBoard = p.boardUnits().map(u => ({ card: u.card, star: u.star, items: u.items.slice() }));
+    p.returnAll(this.pool);
+    this.log(`${p.name} 被淘汰，第 ${p.rank} 名`);
+  }
+
+  // 认输：按现在还活着的人数算名次，这一局到此为止
+  surrender() {
+    const h = this.human;
+    if (!h || !h.alive || this.phase === 'setup' || this.phase === 'over') return;
+    this.eliminate(h, this.alive().length);
+    this.hpHistory.push(this.players.map(p => Math.max(0, p.hp)));
+    this.carousel = null; this.humanMatch = null;
+    this.phase = 'over';
     this.onChange();
   }
 

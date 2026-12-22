@@ -1,7 +1,7 @@
 'use strict';
 /* =========================================================
  * rules.js —— 规则讲解页
- * 打开游戏时先出现；对局中可从顶栏"规则"再次打开（打开期间暂停计时）。
+ * 第一次开局前可以选择先看；之后从主界面或暂停菜单里打开。
  * 文中数字直接读 CONFIG / TRAITS，规则改了这里会跟着变。
  * ========================================================= */
 
@@ -218,15 +218,17 @@ const RULES = (() => {
           <tr><td>买经验</td><td>${kbd('F')} 或点“买经验”</td></tr>
           <tr><td>开始战斗</td><td>${kbd('空格')} 或点右上角按钮；战斗中再按一次先跳过开场动画，再按跳过战斗</td></tr>
           <tr><td>查看详情</td><td>鼠标悬停在棋子、卡牌、羁绊、装备、对手上</td></tr>
-          <tr><td>战斗统计</td><td>右侧“上一场战斗统计”：每个棋子的输出、承伤、治疗</td></tr>
-          <tr><td>菜单</td><td>Esc，或顶栏的齿轮按钮：暂停、设置、图鉴、个人档案、回到主界面</td></tr>
+          <tr><td>战斗统计</td><td>右侧“战斗统计”：上一场里每个棋子的输出、承伤、治疗</td></tr>
+          <tr><td>暂停</td><td>${kbd('P')} 或顶栏的暂停按钮：时间停住，画面不挡，可以慢慢看牌、摆棋子</td></tr>
+          <tr><td>菜单</td><td>${kbd('Esc')} 或顶栏最右边的三横按钮：设置、规则、图鉴、档案、认输、回主界面、退出</td></tr>
+          <tr><td>新手引导</td><td>气泡上点“知道了”或按 ${kbd('回车')} 到下一步；在设置里可以重新打开</td></tr>
           <tr><td>声音开关</td><td>${kbd('M')} 或顶栏的喇叭按钮</td></tr>
         </table>
-        <p class="rb-note">随时可以点顶栏的“规则”重新打开本页，打开期间计时暂停。<br>每个准备阶段都会自动保存。误关网页也不怕，再打开可以接着打。</p>`,
+        <p class="rb-note">随时可以按 Esc 打开菜单，再看一遍本页。打开任何面板时，对局都会停住。<br>每个准备阶段都会自动保存。误关网页也不怕，再打开可以接着打。</p>`,
     },
   ];
 
-  let page = 0, onDone = null, layer = null, pausedUpdate = null;
+  let page = 0, onDone = null, layer = null;
 
   function render() {
     const p = PAGES[page], last = page === PAGES.length - 1;
@@ -236,17 +238,14 @@ const RULES = (() => {
     layer.querySelector('.rb-count').textContent = `${page + 1} / ${PAGES.length}`;
     layer.querySelector('.rb-prev').disabled = page === 0;
     const next = layer.querySelector('.rb-next');
-    next.textContent = last ? (onDone ? '开始：选择偏好阵营' : TITLE.on ? '回到主界面' : '返回对局') : '下一页';
+    next.textContent = last ? (onDone ? '开始：选择偏好阵营' : '看完了') : '下一页';
     layer.querySelectorAll('.rb-nav button').forEach(b => { b.onclick = () => { page = +b.dataset.i; render(); }; });
     layer.querySelector('.rb-body').scrollTop = 0;
   }
 
   function onKey(e) {
-    if (!layer) return;
-    e.stopImmediatePropagation();
-    if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); go(1); }
+    if (e.key === 'ArrowRight' || (e.key === 'Enter' && e.target.tagName !== 'BUTTON')) { e.preventDefault(); go(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
-    else if (e.key === 'Escape') close();
   }
   function go(d) {
     if (d > 0 && page === PAGES.length - 1) return close();
@@ -254,37 +253,21 @@ const RULES = (() => {
     render();
   }
 
+  // done：看完（或跳过）之后接着做什么，第一次开局时用
   function open(done = null) {
-    if (layer) return;
-    onDone = done; page = 0;
-    if (!done) { pausedUpdate = true; pauseGame(); }   // 对局中打开：暂停
-    hideTip();
-    layer = document.createElement('div');
-    layer.id = 'rules';
-    layer.innerHTML = `
-      <div class="rb-box">
-        <div class="rb-head"><h2>游戏规则</h2><p>第一次玩的话，花一分钟看完</p>
-          <button class="rb-skip">${done ? '跳过' : '关闭'}</button></div>
+    const L = LAYER.open('rules', `
+      <div class="rb-box">${layerHead('游戏规则', '第一次玩的话，花一分钟看完', done ? '跳过' : '')}
         <div class="rb-main"><nav class="rb-nav"></nav><div class="rb-body"></div></div>
         <div class="rb-foot"><span class="rb-hint">${kbd('←')} ${kbd('→')} 翻页</span><span class="rb-count"></span>
           <button class="btn-metal rb-prev">上一页</button><button class="btn-primary rb-next"></button></div>
-      </div>`;
-    document.body.appendChild(layer);
-    layer.querySelector('.rb-skip').onclick = close;
+      </div>`, { onKey, onClose() { layer = null; const f = onDone; onDone = null; if (f) f(); } });
+    if (!L) return;
+    onDone = done; page = 0; layer = L.el;
     layer.querySelector('.rb-prev').onclick = () => go(-1);
     layer.querySelector('.rb-next').onclick = () => go(1);
-    window.addEventListener('keydown', onKey, true);
     render();
   }
-
-  function close() {
-    if (!layer) return;
-    layer.remove(); layer = null;
-    window.removeEventListener('keydown', onKey, true);
-    if (pausedUpdate) { resumeGame(); pausedUpdate = null; }
-    const f = onDone; onDone = null;
-    if (f) f();
-  }
+  function close() { const L = LAYER.find('rules'); if (L) L.close(); }
 
   return { open, close };
 })();

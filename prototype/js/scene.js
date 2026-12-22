@@ -19,6 +19,7 @@ const S = {
   U: 40, ox: 0, oy: 0, benchY: 0, benchX0: 0,
   cache: null, bg: null,
   motes: [], petals: [], parts: [], shake: 0, time: 0,
+  anim: new Map(), aura: new Map(),   // 棋子 uid → 正在放的动画（落下、合成、弹一下）、羁绊生效时脚下的光
   hoverUnit: null, dropCell: null, dragGhost: null, itemTarget: null,
   // 两套镜头：LP 准备视角（棋盘在中间，四周是面板），LB 战斗视角（面板收起，棋盘放大到几乎全屏）
   LP: null, LB: null, cam: 0, camTarget: 0,
@@ -56,6 +57,7 @@ function cellAt(sx, sy) {
 
 // ---------------- 尺寸 ----------------
 function sceneResize() {
+  fitUI();   // 先定界面缩放，棋盘再按剩下的空间摆
   S.dpr = Math.min(2, window.devicePixelRatio || 1);
   S.W = innerWidth; S.H = innerHeight;
   S.cv.width = S.W * S.dpr; S.cv.height = S.H * S.dpr;
@@ -65,8 +67,8 @@ function sceneResize() {
 // 把棋盘 + 备战席放进矩形 r 里，算出一套镜头参数
 function computeLayout(r) {
   const worldTall = WORLD_H + PLAT_M * 2 + 1.75;                  // 石台 + 备战席
-  const U = Math.max(24, Math.min((r.width - 20) / (WORLD_W + PLAT_M * 2 + .2), (r.height - 10) / (worldTall * TILT + 1.15)));
-  const contentH = worldTall * TILT * U + 1.0 * U;
+  const U = Math.max(24, Math.min((r.width - 20) / (WORLD_W + PLAT_M * 2 + .2), (r.height - 10) / (worldTall * TILT + 1.35)));
+  const contentH = worldTall * TILT * U + 1.25 * U;   // 上面留出棋子的头，下面留出石台的厚度
   return {
     U, ox: r.left + r.width / 2 - WORLD_W * U / 2,
     oy: r.top + (r.height - contentH) / 2 + .95 * U + PLAT_M * TILT * U,
@@ -80,7 +82,8 @@ function sceneLayout() {
   const top = document.getElementById('topbar').getBoundingClientRect().bottom;
   S.LP = computeLayout(center);
   // 战斗视角：除了顶栏和对阵条，整块屏幕都给棋盘
-  S.LB = computeLayout({ left: 20, top: top + 58, width: S.W - 40, height: S.H - top - 62 });
+  const hud = 74 * ui.k;
+  S.LB = computeLayout({ left: 20, top: top + hud, width: S.W - 40, height: S.H - top - hud - 4 });
   for (const [L, battle] of [[S.LP, false], [S.LB, true]]) { useLayout(L); L.bg = buildBackground(battle); L.cache = buildBoardCache(); }
   useLayout(S.cam >= 1 ? S.LB : S.LP);
 }
@@ -301,7 +304,10 @@ function drawParts(g, dt) {
     p.life -= dt; if (p.life <= 0) continue;
     p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.grav * dt; p.vx *= .97; p.rot += p.vr * dt;
     const k = p.life / p.max;
-    if (p.kind === 'shard') {
+    if (p.kind === 'petal') {
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = Math.min(1, k * 2);
+      g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.scale(p.s * (.45 + .55 * Math.abs(Math.cos(p.rot * 1.3))), p.s); g.fillStyle = p.col; g.fill(PETAL_PATH); g.restore();
+    } else if (p.kind === 'shard') {
       g.globalCompositeOperation = 'source-over'; g.globalAlpha = k;
       g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = p.col;
       g.beginPath(); g.moveTo(0, -p.s); g.lineTo(p.s * .6, p.s * .5); g.lineTo(-p.s * .6, p.s * .5); g.closePath(); g.fill(); g.restore();
@@ -314,6 +320,71 @@ function drawParts(g, dt) {
   }
   S.parts = keep;
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+}
+
+// ---------------- 棋子的小动画 ----------------
+// 只管画面，不影响对局。准备阶段的反馈都在这里：买来的牌落进备战席、三张合成一张、羁绊生效
+const MERGE_T = .23, MERGE3_T = .5;   // 合成时，几张牌聚到一起要多久（2 星、3 星）。audio.js 的 star、star3 按这个时间卡点
+function playAnim(u, kind, o = {}) { S.anim.set(u.uid, { kind, t: -(o.delay || 0), ...o }); }
+function playAura(units, col) { units.forEach((u, i) => S.aura.set(u.uid, { t: -i * .04, col })); }
+function tickAnims(dt) {
+  for (const [k, a] of S.anim) if ((a.t += dt) > (a.kind === 'merge' ? a.T + .45 : .5)) S.anim.delete(k);
+  for (const [k, a] of S.aura) if ((a.t += dt) > .8) S.aura.delete(k);
+}
+// 竖直的光柱
+function drawBeam(g, x, y, w, h, col, a) {
+  const fade = (c, k) => { const gr = g.createLinearGradient(0, y - h, 0, y); gr.addColorStop(0, hexA(c, 0)); gr.addColorStop(1, hexA(c, a * k)); return gr; };
+  g.save(); g.globalCompositeOperation = 'lighter';
+  g.fillStyle = fade(col, .22); for (let i = 0; i < 7; i++) { const b = w * (1 - i * .13); g.fillRect(x - b / 2, y - h, b, h); }   // 一层层变窄，两边才是柔的
+  g.fillStyle = fade('#ffffff', .2); for (let i = 0; i < 3; i++) { const b = w * (.34 - i * .1); g.fillRect(x - b / 2, y - h, b, h); }
+  g.restore();
+}
+// 画准备阶段的一个棋子，连同它正在放的动画
+function drawPrepToken(g, u, small) {
+  const [x, y] = posToScreen(u.pos), r = tokenR(small), a = S.anim.get(u.uid), au = S.aura.get(u.uid);
+  const o = { small, items: u.items, hover: u === S.hoverUnit || u === S.itemTarget, seed: u.uid };
+  if (au && au.t > 0) {   // 羁绊生效：脚下一圈光往外扩
+    const p = au.t / .8;
+    g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - p; g.strokeStyle = au.col; g.lineWidth = 3 * (1 - p) + 1;
+    g.beginPath(); g.ellipse(x, y, r * (.9 + p * 1.1), r * (.9 + p * 1.1) * TILT * .6, 0, 0, Math.PI * 2); g.stroke(); g.restore();
+    drawBeam(g, x, y, r * 1.5, r * 3.2, au.col, .4 * (1 - p));
+  }
+  if (!a) { drawToken(g, u.card, u.star, x, y, o); return; }
+  if (a.kind === 'land') {
+    if (a.t < 0) return;   // 牌还在飞过来的路上
+    const f = a.fall || .13, h = a.h ?? .5, p = Math.min(1, a.t / f), s = clamp01((a.t - f) / .24);
+    if (p >= 1 && !a.done) { a.done = true; burst(x, y, cardColor(u.card), 8, { speed: 80, life: .35, size: 2.4, flat: true }); SFX.play('land'); }
+    const sq = p < 1 ? 0 : Math.sin(s * Math.PI) * (1 - s) * .32;   // 落地时压扁一下再弹回来
+    drawToken(g, u.card, u.star, x, y, { ...o, lift: (1 - p * p) * S.U * h, sx: 1 + sq * .7, sy: 1 - sq });
+  } else if (a.kind === 'punch') {
+    const s = clamp01(a.t / .3), k = 1 + Math.sin(s * Math.PI) * .16;
+    drawToken(g, u.card, u.star, x, y, { ...o, sx: k, sy: k, flash: .1 * (1 - s) });
+  } else if (a.kind === 'merge') {
+    const three = u.star === 3, p = clamp01(a.t / a.T), col = three ? '#ffd36a' : '#bcd8ff';
+    if (p < 1) {
+      drawToken(g, u.card, u.star - 1, x, y, { ...o, lift: three ? easeInOut(p) * S.U * .35 : 0, flash: p * .1 });
+      const cy = y - r * 1.08, e = p * p;
+      for (const [sx, sy, sm] of a.from) {   // 另外两张飞过来，边飞边缩小
+        const fx = sx + (x - sx) * e, fy = sy + (y - sy) * e - Math.sin(p * Math.PI) * S.U * .5;
+        g.save(); g.globalAlpha = .9; drawToken(g, u.card, u.star - 1, fx, fy, { small: sm, sx: 1 - e * .5, sy: 1 - e * .5, alpha: 1 - e * .4 }); g.restore();
+        if (Math.random() < .7) S.parts.push({ x: fx, y: fy - r, vx: 0, vy: 0, life: .3, max: .3, s: 3.5, col, grav: 0, kind: 'glow', rot: 0, vr: 0 });
+      }
+      g.globalCompositeOperation = 'lighter'; const gs = r * 3 * p; g.drawImage(glowSprite(col, 64), x - gs, cy - gs, gs * 2, gs * 2); g.globalCompositeOperation = 'source-over';
+      return;
+    }
+    const q = clamp01((a.t - a.T) / .42), cy = y - r * 1.08;
+    if (!a.done) {
+      a.done = true;
+      burst(x, cy, col, three ? 40 : 20, { speed: three ? 220 : 150, life: three ? 1 : .6, size: three ? 4 : 3.2 });
+      if (three) { burst(x, cy, '#fff3cf', 18, { speed: 140, life: .8, size: 4, kind: 'shard', grav: 260, up: 160 }); for (const c of PETAL_COLS) burst(x, cy, c, 7, { speed: 150, life: 1.5, size: 7, kind: 'petal', grav: 60, up: 60 }); S.shake = Math.max(S.shake, 5); }
+      else S.shake = Math.max(S.shake, 1.5);
+    }
+    drawBeam(g, x, y, r * (three ? 2.6 : 1.7) * (1 - q * .6), S.U * (three ? 4 : 2.2), col, .75 * (1 - q));
+    const k = 1 + (three ? .5 : .32) * Math.pow(1 - q, 2) * Math.cos(q * 7);
+    drawToken(g, u.card, u.star, x, y, { ...o, sx: k, sy: k, flash: .2 * (1 - clamp01(q * 1.6)) });
+    g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - q; g.strokeStyle = col; g.lineWidth = 4 * (1 - q) + .5;
+    const rr = r * (.8 + easeOut(q) * (three ? 3.4 : 2)); g.beginPath(); g.ellipse(x, y, rr, rr * TILT * .7, 0, 0, Math.PI * 2); g.stroke(); g.restore();
+  }
 }
 
 // ---------------- 棋子 ----------------
@@ -330,13 +401,14 @@ function starShape(g, x, y, r) {
   g.closePath();
 }
 
-// (sx, sy) 是脚点。o: team(0 己方 / 1 敌方), hp, mana, shield, flash, stun, items, hover, alpha, small, lift, ghost
+// (sx, sy) 是脚点。o: team(0 己方 / 1 敌方), hp, mana, shield, flash, stun, items, hover, alpha, small, lift, ghost, sx / sy（以脚点为准的横竖缩放）
 function drawToken(g, card, star, sx, sy, o = {}) {
   const r = tokenR(o.small), team = o.team || 0;
   const tcol = team ? PAL.enemy : PAL.ally;
   const lift = o.lift || 0;
   const cy = sy - r * 1.08 - lift + Math.sin(S.time * 2.2 + (o.seed || 0)) * r * .03;
   g.save();
+  if (o.sx) { g.translate(sx, sy); g.scale(o.sx, o.sy); g.translate(-sx, -sy); }
   g.globalAlpha = o.alpha ?? 1;
 
   // 3 星：脚下一圈缓缓转动的金色光环
@@ -838,8 +910,15 @@ function banner(g, text, sub, col, p) {
   g.restore();
 }
 
-// 开战：棋子落下 → 中线横幅写双方名字 → 淡出
+// 开战：棋子落下，拍子木由慢到快 → 中线横幅写双方名字，徽记砸下来 → 淡出
+const INTRO_CUES = [[.04, 'clap'], [.32, 'clap'], [.52, 'clap'], [.66, 'clap'], [.76, 'clap'], [.84, 'clap'], [.98, 'don']];
 function drawIntro(g, b, t, m) {
+  b._cue = b._cue || 0;
+  while (b._cue < INTRO_CUES.length && t >= INTRO_CUES[b._cue][0]) {
+    const [at, name] = INTRO_CUES[b._cue++];
+    if (t - at < .15) SFX.play(name);
+    if (name === 'don') { S.shake = Math.max(S.shake, 6); const [x, y] = w2s(WORLD_W / 2, (hexWorld(3, 0).y + hexWorld(4, 0).y) / 2); burst(x, y, '#ffcf6a', 26, { speed: 260, life: .5, size: 3.2, flat: true }); }
+  }
   const order = b.units.slice().sort((a, c) => (c.side - a.side) || (a.y - c.y) || (a.x - c.x));
   const stag = Math.min(.06, .55 / Math.max(1, order.length));
   const drop = new Map(order.map((u, i) => [u, .1 + i * stag]));
@@ -870,8 +949,11 @@ function drawIntro(g, b, t, m) {
     g.font = `600 ${Math.round(S.U * .17)}px ${SERIF}`; g.fillStyle = PAL.parch2;
     g.fillText(p.isMonster ? '野怪回合 · 赢了掉装备' : `等级 ${p.level} · 生命 ${p.hp}`, x, cy + S.U * .26);
   }
-  // 中间的徽记
-  const er = S.U * .55 * (1 + (1 - bp) * .6);
+  // 中间的徽记：从高处砸下来
+  const slam = clamp01((t - .84) / .14);
+  if (slam <= 0) { g.restore(); return; }
+  g.globalAlpha = fade * slam;
+  const er = S.U * .55 * (1 + (1 - slam) * (1 - slam) * 2.2);
   g.globalCompositeOperation = 'lighter';
   g.drawImage(glowSprite('#ffcf6a', 64), cx - er * 2, cy - er * 2, er * 4, er * 4);
   g.globalCompositeOperation = 'source-over';
@@ -882,13 +964,14 @@ function drawIntro(g, b, t, m) {
 }
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
+const easeOut = p => 1 - (1 - p) * (1 - p);
 const easeOutBack = p => { const c = 1.7; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
 
 // ---------------- 每帧 ----------------
 const easeInOut = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
 function sceneFrame(dt) {
   const g = S.g;
-  S.time += dt;
+  S.time += dt; tickAnims(dt);
   // 镜头：准备 ⇄ 战斗，约 0.6 秒推拉
   const was = S.cam;
   S.cam = S.camTarget > S.cam ? Math.min(S.camTarget, S.cam + dt / .6) : Math.max(S.camTarget, S.cam - dt / .6);
@@ -948,11 +1031,16 @@ function sceneFrame(dt) {
 
   if (battle && intro >= 0) drawIntro(g, battle, intro, game.humanMatch);
   else if (battle) {
+    if (!battle._go) {   // 打起来的那一下
+      battle._go = true;
+      if (!battle.over) { SFX.play('fight'); S.shake = Math.max(S.shake, 4); const yM = (hexWorld(3, 0).y + hexWorld(4, 0).y) / 2; for (let i = 0; i < 7; i++) { const [x, y] = w2s(WORLD_W * (i + .5) / 7, yM); burst(x, y, i % 2 ? '#ffcf6a' : '#fff3cf', 6, { speed: 170, life: .45, size: 2.6, flat: true }); } }
+    }
     spawnFx(battle);
     drawFx(g, battle);
     const list = battle.units.filter(u => !u.dead).sort((a, c) => a.y - c.y);
     for (const u of list) {
       let [x, y] = w2s(u.x, u.y);
+      if (u.flash > 0) x += Math.sin(S.time * 90 + u.y * 9) * S.U * .035;   // 挨打时抖一下
       if (u.lunge > 0) { const k = Math.sin(u.lunge / .16 * Math.PI) * S.U * .18; x += u.lx * k; y += u.ly * k * TILT; }
       drawToken(g, u.card, u.star, x, y, {
         team: u.side, hp: u.hp / u.maxHp, maxHp: u.maxHp, mana: u.card.mana === Infinity ? null : u.mana / u.card.mana,
@@ -962,16 +1050,11 @@ function sceneFrame(dt) {
     }
   } else if (h) {
     const list = h.boardUnits().filter(u => u !== dragging).sort((a, b) => b.pos.r - a.pos.r);
-    for (const u of list) {
-      const [x, y] = posToScreen(u.pos);
-      drawToken(g, u.card, u.star, x, y, { items: u.items, hover: u === S.hoverUnit || u === S.itemTarget, seed: u.uid });
-    }
+    for (const u of list) drawPrepToken(g, u, false);
   }
   if (h) {
     for (const u of h.benchUnits()) {
-      if (u === dragging) continue;
-      const [x, y] = posToScreen(u.pos);
-      drawToken(g, u.card, u.star, x, y, { small: true, items: u.items, hover: u === S.hoverUnit || u === S.itemTarget, seed: u.uid });
+      if (u !== dragging) drawPrepToken(g, u, true);
     }
   }
 
@@ -994,7 +1077,7 @@ function sceneFrame(dt) {
   drawParts(g, dt);
 
   if (battle && battle.over && intro < 0) {
-    if (!battle._overAt) battle._overAt = S.time;
+    if (!battle._overAt) { battle._overAt = S.time; SFX.play(['roundwin', 'roundlose'][battle.winner] || 'rounddraw'); }
     const p = S.time - battle._overAt;
     if (battle.winner === 0) banner(g, '胜 利', game.humanMatch.pve ? '击败了野怪' : '本回合获胜', '#ffcf6a', p);
     else if (battle.winner === 1) banner(g, '败 北', game.humanMatch.pve ? '没能打过野怪' : '本回合失利', '#ff4d5e', p);
@@ -1004,7 +1087,7 @@ function sceneFrame(dt) {
   // 拖动中的棋子
   if (dragging) {
     const [x, y] = [ui.drag.x + ui.drag.offX, ui.drag.y + ui.drag.offY];
-    drawToken(g, dragging.card, dragging.star, x, y, { alpha: .95, lift: S.U * .15, items: dragging.items });
+    drawToken(g, dragging.card, dragging.star, x, y, { alpha: .95, lift: S.U * .15, items: dragging.items, sx: 1.08, sy: 1.08 });
   }
   g.restore();
 }

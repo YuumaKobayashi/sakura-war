@@ -254,7 +254,7 @@ const TITLE = (() => {
   };
 
   // ---------------- 菜单 ----------------
-  const item = (id, icon, name, meta = '') => `<button class="ti-item" id="${id}"><span data-icon="${icon}"></span><b>${name}</b><small>${meta}</small></button>`;
+  const item = menuItem;
   // 没打完的那一局：内存里停着的优先，其次是上次关网页时存下的
   const unfinished = () => (game && !['setup', 'over'].includes(game.phase)) ? game.serialize() : STORE.loadRun();
 
@@ -270,23 +270,20 @@ const TITLE = (() => {
       ${item('ti-codex', 'cards', '卡牌图鉴', `${CARDS.length} 张`)}
       ${item('ti-profile', 'person', '个人档案', `Lv.${p.level}${t.games ? ` · ${t.games} 局` : ''}`)}
       ${item('ti-rules', 'book', '游戏规则')}
-      ${item('ti-set', 'mech', '设置')}`;
+      ${item('ti-set', 'mech', '设置')}
+      ${item('ti-quit', 'exit', '退出游戏')}`;
     hydrateIcons(el.querySelector('.ti-menu'));
     const on = (id, f) => { const b = el.querySelector('#' + id); if (b) b.onclick = f; };
     on('ti-continue', () => actions.resume(run)); on('ti-new', () => actions.start());
-    on('ti-codex', () => CODEX.open()); on('ti-profile', () => PROFILE.open()); on('ti-rules', () => RULES.open()); on('ti-set', () => SETTINGS.open());
+    on('ti-codex', () => CODEX.open()); on('ti-profile', () => PROFILE.open()); on('ti-rules', () => RULES.open()); on('ti-set', () => SETTINGS.open()); on('ti-quit', quitGame);
     el.querySelector('#ti-sound').firstElementChild.innerHTML = iconSVG(SFX.muted ? 'mute' : 'sound');
   };
 
-  // 方向键选菜单，回车确认（回车由浏览器的按钮焦点处理）
-  api.key = e => {
-    if (topLayer() || !$('#modal').classList.contains('hidden')) return;
-    const list = [...el.querySelectorAll('.ti-menu button')], i = list.indexOf(document.activeElement);
-    const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (d) { e.preventDefault(); list[i < 0 ? 0 : (i + d + list.length) % list.length].focus(); }
-  };
+  // 方向键选菜单，Esc 退出
+  api.key = e => { if (e.key === 'Escape') quitGame(); else arrowNav(e, [...el.querySelectorAll('.ti-menu button')]); };
 
   api.show = () => {
+    LAYER.closeAll(); setPaused(false); cancelDrag();
     api.on = true; hideTip(); $('#toast').className = 'hidden';
     el.classList.remove('leaving', 'hidden'); document.body.classList.add('at-title');
     api.sync();
@@ -309,6 +306,10 @@ const TITLE = (() => {
     cv = el.querySelector('canvas'); g = cv.getContext('2d');
     el.querySelector('#ti-sound').onclick = toggleSound;
     el.querySelector('#ti-full').onclick = toggleFullscreen;
+    document.addEventListener('fullscreenchange', () => {
+      const f = !!document.fullscreenElement, b = el.querySelector('#ti-full');
+      b.title = f ? '退出全屏' : '全屏'; b.firstElementChild.innerHTML = iconSVG(f ? 'shrink' : 'expand');
+    });
     el.querySelector('#ti-log').onclick = showChangelog;
     el.addEventListener('mousemove', e => { if (!calm.matches) { look.tx = e.clientX / W * 2 - 1; look.ty = e.clientY / H * 2 - 1; } });
     document.addEventListener('profile-closed', api.sync);

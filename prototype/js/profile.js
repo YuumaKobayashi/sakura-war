@@ -4,11 +4,6 @@
  * 从主界面或对局菜单打开；对局中打开会暂停计时。数据都来自 STORE（store.js）。
  * ========================================================= */
 
-// 盖在最上层的整页面板共用：对局中打开时暂停，关掉后恢复
-const PAUSE = { n: 0 };
-function pauseGame() { if (game && PAUSE.n++ === 0) game.update = () => {}; }
-function resumeGame() { if (game && PAUSE.n > 0 && --PAUSE.n === 0) delete game.update; }
-
 function avatarHTML(p, cls = '') {
   return `<span class="pf-av frame-${p.frame[1]} ${cls}">${iconSVG('sakura')}<b>${(p.name || '你').slice(0, 1)}</b></span>`;
 }
@@ -82,7 +77,7 @@ const PROFILE = (() => {
           <div class="over">${recapHTML(m)}</div></div>`;
       }
       detail = null;
-      if (!ms.length) return '<p class="pf-empty">还没有打完的对局。中途放弃的不会记录。</p>';
+      if (!ms.length) return '<p class="pf-empty">还没有打完的对局。中途放弃的不会记录，认输的会。</p>';
       return `<p class="rb-note">只保留最近 100 局，点开可以看当时的阵容和生命曲线。更早的对局仍计入生涯统计。</p><div class="pf-list">${ms.map((m, i) => `
         <button data-i="${i}" style="--rc:${rankColor(m.rank)}"><b class="rk">${m.rank}</b>
           <span class="mt"><em>${rankWord(m.rank)}</em><small>${when(m.ts)}</small></span>
@@ -149,27 +144,16 @@ const PROFILE = (() => {
     msg('已导出，文件在浏览器的下载文件夹里');
   }
 
-  function onKey(e) { e.stopImmediatePropagation(); if (e.key === 'Escape') close(); }   // 打开期间不触发游戏快捷键
   function open(which = 'career') {
-    if (layer) return;
-    tab = which; detail = null; hideTip(); pauseGame();
-    layer = document.createElement('div'); layer.id = 'profile';
-    layer.innerHTML = `<div class="rb-box"><div class="rb-head"><h2>个人档案</h2><p>只存在本机</p><button class="rb-skip">关闭</button></div>
-      <div class="rb-main"><nav class="rb-nav"></nav><div class="rb-body"></div></div></div>`;
-    document.body.appendChild(layer);
-    layer.querySelector('.rb-skip').onclick = close;
-    layer.onclick = e => { if (e.target === layer) close(); };
-    window.addEventListener('keydown', onKey, true);
+    const L = LAYER.open('profile', `<div class="rb-box">${layerHead('个人档案', '只存在本机')}
+      <div class="rb-main"><nav class="rb-nav"></nav><div class="rb-body"></div></div></div>`, {
+      before() { const f = document.activeElement; if (f && f.id === 'pf-name') f.blur(); },   // 让昵称先存下来
+      onClose() { layer = null; if (isLive()) renderUI(); document.dispatchEvent(new Event('profile-closed')); },
+    });
+    if (!L) return;
+    tab = which; detail = null; layer = L.el;
     render();
   }
-  function close() {
-    if (!layer) return;
-    const f = document.activeElement; if (f && f.id === 'pf-name') f.blur();   // 让昵称先存下来
-    layer.remove(); layer = null; hideTip();
-    window.removeEventListener('keydown', onKey, true);
-    resumeGame();
-    if (game && game.phase !== 'setup') renderUI();
-    document.dispatchEvent(new Event('profile-closed'));
-  }
+  function close() { const L = LAYER.find('profile'); if (L) L.close(); }
   return { open, close };
 })();

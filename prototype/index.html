@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>樱铲铲 · 自走棋 · 试玩版</title>
-  <link rel="stylesheet" href="css/fonts.css?v=35">
-  <link rel="stylesheet" href="css/style.css?v=35">
-  <link rel="stylesheet" href="css/rules.css?v=35">
-  <link rel="stylesheet" href="css/title.css?v=35">
+  <link rel="stylesheet" href="css/fonts.css?v=38">
+  <link rel="stylesheet" href="css/style.css?v=38">
+  <link rel="stylesheet" href="css/rules.css?v=38">
+  <link rel="stylesheet" href="css/title.css?v=38">
 </head>
 <body>
 <!-- 整个画面是一块画布：背景、棋盘、棋子、特效；界面面板浮在上面 -->
@@ -15,9 +15,13 @@
 
 <div id="app">
   <header id="topbar">
-    <div class="brand">
-      <span class="brand-mark"><i data-icon="sakura"></i><b>樱</b></span>
-      <span class="brand-text"><b>樱铲铲</b><small>自走棋 · 试玩版</small></span>
+    <div class="top-left">
+      <div class="brand">
+        <span class="brand-mark"><i data-icon="sakura"></i><b>樱</b></span>
+        <span class="brand-text"><b>樱铲铲</b><small>自走棋 · 试玩版</small></span>
+      </div>
+      <div class="hp-crystal" title="生命值"><span class="ic-wrap" data-icon="heart"></span><b id="t-hp">100</b></div>
+      <span id="t-streak" class="streak"></span>
     </div>
 
     <div class="round-plaque">
@@ -30,34 +34,28 @@
     </div>
 
     <div class="top-right">
-      <div class="hp-crystal" title="生命值"><span class="ic-wrap" data-icon="heart"></span><b id="t-hp">100</b></div>
-      <span id="t-streak" class="streak"></span>
-      <button id="btn-rules" class="icon-btn" title="游戏规则"><span data-icon="book"></span></button>
-      <button id="btn-sound" class="icon-btn" title="声音开关（M）"><span data-icon="sound"></span></button>
       <button id="btn-speed" class="icon-btn txt" title="战斗速度">×1</button>
-      <button id="btn-menu" class="icon-btn" title="菜单（Esc）：设置、图鉴、个人档案、回到主界面"><span data-icon="mech"></span></button>
-      <button id="btn-ready" class="btn-primary"><span data-icon="swords"></span><em>开始战斗</em></button>
+      <button id="btn-sound" class="icon-btn" title="声音开关（M）"><span data-icon="sound"></span></button>
+      <button id="btn-pause" class="icon-btn" title="暂停（P）"><span data-icon="pause"></span></button>
+      <button id="btn-menu" class="icon-btn" title="菜单（Esc）：设置、规则、图鉴、档案、认输、退出"><span data-icon="menu"></span></button>
+      <button id="btn-ready" class="btn-primary" title="空格"><span data-icon="swords"></span><em>开始战斗</em></button>
     </div>
   </header>
 
   <aside id="left" class="panel">
-    <h2 class="panel-title">对手</h2>
-    <div id="players"></div>
-    <h2 class="panel-title">战报</h2>
-    <div id="log"></div>
+    <section class="sec sec-players"><h2 class="panel-title">对手</h2><div id="players" class="sec-body"></div></section>
+    <section class="sec sec-log"><h2 class="panel-title">战报</h2><div id="log" class="sec-body"></div></section>
   </aside>
 
   <section id="center"></section>
 
   <aside id="right" class="panel">
-    <h2 class="panel-title">羁绊</h2>
-    <div id="traits"></div>
-    <h2 class="panel-title">装备</h2>
-    <div id="items"></div>
-    <h2 class="panel-title">偏好阵营</h2>
-    <div id="mains"></div>
-    <button id="btn-pool" class="btn-ghost">查看本局卡池</button>
-    <button id="btn-stats" class="btn-ghost">上一场战斗统计</button>
+    <section class="sec sec-traits"><h2 class="panel-title">羁绊</h2><div id="traits" class="sec-body"></div></section>
+    <section class="sec sec-items"><h2 class="panel-title">装备</h2><div id="items" class="sec-body"></div></section>
+    <div class="panel-foot">
+      <div class="mains-line"><span>偏好</span><div id="mains"></div></div>
+      <div class="foot-btns"><button id="btn-pool" class="btn-ghost">本局卡池</button><button id="btn-stats" class="btn-ghost">战斗统计</button></div>
+    </div>
   </aside>
 
   <footer id="dock">
@@ -81,7 +79,7 @@
         <span id="t-interest" class="interest"></span>
       </div>
       <div class="dock-row">
-        <button id="btn-refresh" class="btn-metal"><span data-icon="refresh"></span><span>刷新</span><span class="price"><i data-icon="coin"></i><em id="refresh-price">2</em></span></button>
+        <button id="btn-refresh" class="btn-metal"><span data-icon="refresh"></span><span>刷新</span><span class="price"><i data-icon="coin"></i><em id="refresh-price">2</em></span></button><span class="key-hint">D</span>
         <button id="btn-lock" class="icon-btn lock" title="锁定商店：下回合不自动刷新"><span data-icon="unlock"></span></button>
       </div>
       <label class="focus-line" title="定向刷新：手动刷新时只出带这个阵营或职业的牌，每次多花 1 金；你手里还没到 3 星的 B 卡出现概率 ×5">定向<select id="sel-focus"></select></label>
@@ -99,23 +97,24 @@
 
 <div id="tooltip" class="hidden"></div>
 <div id="toast" class="hidden"></div>
-<div id="modal" class="hidden"><div id="modal-box"></div></div>
 
-<script src="js/data.js?v=35"></script>
-<script src="js/store.js?v=35"></script>
-<script src="js/pool.js?v=35"></script>
-<script src="js/battle.js?v=35"></script>
-<script src="js/player.js?v=35"></script>
-<script src="js/game.js?v=35"></script>
-<script src="js/art.js?v=35"></script>
-<script src="js/music.js?v=35"></script>
-<script src="js/audio.js?v=35"></script>
-<script src="js/scene.js?v=35"></script>
-<script src="js/ui.js?v=35"></script>
-<script src="js/rules.js?v=35"></script>
-<script src="js/profile.js?v=35"></script>
-<script src="js/menu.js?v=35"></script>
-<script src="js/title.js?v=35"></script>
-<script src="js/main.js?v=35"></script>
+<script src="js/data.js?v=38"></script>
+<script src="js/store.js?v=38"></script>
+<script src="js/pool.js?v=38"></script>
+<script src="js/battle.js?v=38"></script>
+<script src="js/player.js?v=38"></script>
+<script src="js/game.js?v=38"></script>
+<script src="js/art.js?v=38"></script>
+<script src="js/music.js?v=38"></script>
+<script src="js/audio.js?v=38"></script>
+<script src="js/scene.js?v=38"></script>
+<script src="js/layer.js?v=38"></script>
+<script src="js/ui.js?v=38"></script>
+<script src="js/rules.js?v=38"></script>
+<script src="js/profile.js?v=38"></script>
+<script src="js/guide.js?v=38"></script>
+<script src="js/menu.js?v=38"></script>
+<script src="js/title.js?v=38"></script>
+<script src="js/main.js?v=38"></script>
 </body>
 </html>
