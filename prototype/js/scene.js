@@ -21,6 +21,8 @@ const S = {
   motes: [], petals: [], parts: [], shake: 0, time: 0,
   anim: new Map(), aura: new Map(),   // 棋子 uid → 正在放的动画（落下、合成、弹一下）、羁绊生效时脚下的光
   hoverUnit: null, dropCell: null, dragGhost: null, itemTarget: null,
+  peek: null,      // 点了玩家列表里的谁，对面半场就显示谁；null 显示下一个对手
+  hiCard: null,    // 鼠标停在商店哪张牌上：手里同名的棋子亮起来
   // 两套镜头：LP 准备视角（棋盘在中间，四周是面板），LB 战斗视角（面板收起，棋盘放大到几乎全屏）
   LP: null, LB: null, cam: 0, camTarget: 0,
 };
@@ -37,6 +39,26 @@ function posToScreen(pos) {
     return w2s(w.x, w.y);
   }
   return w2s(S.benchX0 + pos.i * BENCH_SLOT_W, S.benchY);
+}
+
+// 对面半场：准备阶段用来预览对手。格子（对手自己的视角）→ 屏幕上的脚点
+function foeWorld(pos) { const g = globalRC(1, pos.r, pos.c); return hexWorld(g.R, g.c); }
+function foeToScreen(pos) { const w = foeWorld(pos); return w2s(w.x, w.y); }
+// 现在对面半场该显示谁：{ units, name, tag, real }。real = 真的是下一场要打的（镜像也算）
+function previewFoe() {
+  const h = game && game.human;
+  if (!h || !h.alive || game.phase !== 'prep') return null;
+  if (S.peek != null) {
+    const p = game.players[S.peek];
+    if (p && p.alive && !p.isHuman) { const m = game.nextMatch(h), real = !!m && m.foe === p; return { units: p.boardUnits(), name: p.name, tag: real ? '下个对手' : '查看', real }; }
+    S.peek = null;
+  }
+  if (game.pve) {
+    if (!game._wave || game._wave.r !== game.round) game._wave = { r: game.round, m: game.monsterSide(pveWave(game.round)) };
+    const m = game._wave.m; return { units: m.boardUnits(), name: m.wave.title, tag: '野怪', real: true };
+  }
+  const m = game.nextMatch(h);
+  return m ? { units: m.foe.boardUnits(), name: m.foe.name + (m.ghost ? '（镜像）' : ''), tag: '下个对手', real: true } : null;
 }
 
 // 屏幕坐标 → 格子：{type:'board', r, c} | {type:'bench', i} | {type:'enemy'} | null
@@ -342,7 +364,8 @@ function drawBeam(g, x, y, w, h, col, a) {
 // 画准备阶段的一个棋子，连同它正在放的动画
 function drawPrepToken(g, u, small) {
   const [x, y] = posToScreen(u.pos), r = tokenR(small), a = S.anim.get(u.uid), au = S.aura.get(u.uid);
-  const o = { small, items: u.items, hover: u === S.hoverUnit || u === S.itemTarget, seed: u.uid };
+  const o = { small, items: u.items, hover: u === S.hoverUnit || u === S.itemTarget, seed: u.uid, same: S.hiCard === u.card.id };
+  if (!small && S.hint) { const st = S.hint.get(u); if (st && (st.on || u === S.hoverUnit)) o.stance = st.on; }
   if (au && au.t > 0) {   // 羁绊生效：脚下一圈光往外扩
     const p = au.t / .8;
     g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - p; g.strokeStyle = au.col; g.lineWidth = 3 * (1 - p) + 1;
@@ -460,6 +483,12 @@ function drawToken(g, card, star, sx, sy, o = {}) {
     g.globalCompositeOperation = 'source-over';
   }
 
+  if (o.same) {   // 商店里正指着同一张牌
+    g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .7 + .3 * Math.sin(S.time * 7);
+    g.beginPath(); g.arc(sx, cy, r * 1.2, 0, Math.PI * 2); g.lineWidth = Math.max(2.5, r * .13); g.strokeStyle = '#ffe08a'; g.stroke();
+    const q = r * 3.2; g.globalAlpha *= .5; g.drawImage(glowSprite('#ffcf6a', 64), sx - q / 2, cy - q / 2, q, q); g.restore();
+  }
+
   // 星级（S 卡是一顶王冠）
   let topY = cy - r * 1.02;
   if (!card.monster) {
@@ -500,6 +529,14 @@ function drawToken(g, card, star, sx, sy, o = {}) {
       g.fillStyle = it.color; g.fillRect(x, y, s, s);
       if (!it.comp) { g.fillStyle = it.color2; g.beginPath(); g.moveTo(x + s, y); g.lineTo(x + s, y + s); g.lineTo(x, y + s); g.closePath(); g.fill(); g.strokeStyle = PAL.gold; g.lineWidth = 1; g.strokeRect(x - .5, y - .5, s + 1, s + 1); }
     }
+  }
+
+  // 站位天赋生效：左下角一枚职业小徽记
+  if (o.stance != null) {
+    const bx = sx - r * .92, by = cy + r * .42, br = Math.max(6, r * .31);
+    g.beginPath(); g.arc(bx, by, br, 0, Math.PI * 2); g.fillStyle = o.stance ? '#3a2a10' : '#14161c'; g.fill();
+    g.lineWidth = 1.6; g.strokeStyle = o.stance ? '#ffd98a' : '#5c6070'; g.stroke();
+    drawIcon(g, card.classes[0], bx, by, br * 1.35, { fill: o.stance ? '#ffe9b0' : '#7b8092' });
   }
 
   // 被嘲讽：头顶一个红色怒纹；被诅咒：血条旁一枚裂开的紫色盾
@@ -546,6 +583,83 @@ function drawToken(g, card, star, sx, sy, o = {}) {
     }
   }
   g.restore();
+}
+
+// 棋子脚下的名字。等棋子都画完了再画，不会被前排挡住
+function drawName(g, name, x, y, small, col = '#f6ecd6') {
+  const size = Math.max(9.5, S.U * (small ? .185 : .205));
+  g.save(); g.font = `700 ${size}px "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const max = S.U * (small ? .8 : .92), k = Math.min(1, max / g.measureText(name).width);   // 太长就压窄，不碰到旁边的
+  g.translate(x, y + size * .62); g.scale(k, 1);
+  g.lineWidth = 3.4; g.strokeStyle = 'rgba(6,7,11,.92)'; g.strokeText(name, 0, 0);
+  g.fillStyle = col; g.fillText(name, 0, 0); g.restore();
+}
+
+// ---------------- 准备阶段的站位提示 ----------------
+// 拖着棋子时，按“松手之后”的站法来算
+function plannedBoard(h) {
+  const d = ui.drag && ui.drag.moved ? ui.drag.unit : null, cell = d && S.dropCell;
+  const pos = new Map(h.boardUnits().map(u => [u, u.pos]));
+  if (cell && cell.type !== 'enemy') {
+    const other = h.unitAt(cell);
+    if (other && other !== d) { if (d.pos.type === 'board' && cell.type === 'board') pos.set(other, d.pos); else if (cell.type === 'board') pos.delete(other); else if (d.pos.type === 'board') pos.set(other, d.pos); }
+    if (cell.type === 'board') pos.set(d, cell); else pos.delete(d);
+  }
+  return pos;
+}
+// 一道弧线，从 a 飞到 b，带流动的虚线和箭头
+function hintArc(g, [x1, y1], [x2, y2], col, a) {
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.min(90, Math.hypot(x2 - x1, y2 - y1) * .22);
+  g.save(); g.globalAlpha = a; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2; g.lineCap = 'round'; g.setLineDash([6, 6]); g.lineDashOffset = -S.time * 26;
+  g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.stroke(); g.setLineDash([]);
+  g.translate(x2, y2); g.rotate(Math.atan2(y2 - my, x2 - mx)); g.beginPath(); g.moveTo(2, 0); g.lineTo(-9, -5); g.lineTo(-9, 5); g.closePath(); g.fill(); g.restore();
+}
+// 画出连线，返回每个棋子的天赋状态
+function drawStanceHints(g, h, foe) {
+  const plan = plannedBoard(h), units = [...plan.keys()], stance = stanceMap(units, u => plan.get(u));
+  const focus = ui.drag && ui.drag.moved ? ui.drag.unit : S.hoverUnit;
+  const head = pos => { const [x, y] = posToScreen(pos); return [x, y - tokenR() * .9]; }, foeHead = pos => { const [x, y] = foeToScreen(pos); return [x, y - tokenR() * .9]; };
+  const world = pos => hexWorld(CONFIG.rowsPerSide + pos.r, pos.c);
+  if (plan.has(focus)) {   // 指着或拖着自己的棋子：画出它照顾到谁、会冲向谁
+    const cls = focus.card.classes[0];
+    if (cls === 'guard' || cls === 'priest') {
+      for (const [u, o] of stance) if (u !== focus && o.by.includes(focus)) { const [x1, y1] = head(plan.get(focus)), [x2, y2] = head(plan.get(u)); g.save(); g.globalCompositeOperation = 'lighter'; g.strokeStyle = cls === 'guard' ? 'rgba(200,225,255,.75)' : 'rgba(140,255,190,.75)'; g.lineWidth = 3; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.restore(); }
+    } else if (foe && foe.units.length && (cls === 'assassin' || cls === 'warlock')) {
+      const list = foe.units.map(u => ({ ...foeWorld(u.pos), u })), t = (cls === 'assassin' ? farthestFrom : facing)(world(plan.get(focus)), list);
+      hintArc(g, head(plan.get(focus)), foeHead(t.u.pos), cls === 'assassin' ? '#c7a6ff' : '#b06bff', .95);
+    }
+  }
+  // 敌方刺客开场会跳到谁身后
+  if (foe && foe.real && units.length) {
+    const list = units.map(u => ({ ...world(plan.get(u)), u }));
+    for (const e of foe.units) if (!e.card.monster && e.card.classes[0] === 'assassin') {
+      const t = farthestFrom(foeWorld(e.pos), list);
+      hintArc(g, foeHead(e.pos), head(plan.get(t.u)), '#ff5d6c', focus === t.u || S.hoverUnit === e ? .95 : .45);
+    }
+  }
+  return stance;
+}
+// 预览里的棋子：鼠标指着哪一个
+function foeUnitAt(mx, my) {
+  const foe = previewFoe(); if (!foe) return null;
+  const r = tokenR(); let best = null, bd = r * 1.1;
+  for (const u of foe.units) { const [x, y] = foeToScreen(u.pos), d = Math.hypot(mx - x, my - (y - r * 1.08)); if (d < bd) { bd = d; best = u; } }
+  return best;
+}
+function drawFoePreview(g, foe) {
+  for (const u of foe.units.slice().sort((a, b) => b.pos.r - a.pos.r)) {
+    const [x, y] = foeToScreen(u.pos);
+    drawToken(g, u.card, u.star, x, y, { team: 1, alpha: u === S.hoverUnit ? 1 : .66, items: u.items, hover: u === S.hoverUnit, seed: x });
+  }
+  // 石台上方的名牌：要高过后排棋子的头，又不能钻到顶栏下面。求签时那里放按钮，先不写
+  if (game.offer) return;
+  const [cx, top] = w2s(WORLD_W / 2, -PLAT_M), size = Math.max(11, S.U * .235), y0 = Math.max(top - S.U * .56, 72 * ui.k + size), text = `${foe.tag} · ${foe.name}`;
+  g.save(); g.font = `900 ${size}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = g.measureText(text).width + size * 2.4, hh = size * 1.75;
+  g.fillStyle = '#07080b'; g.fillRect(cx - w / 2 - 3, y0 - hh / 2 - 3, w + 6, hh + 6);
+  g.fillStyle = foe.real ? '#3b1519' : '#1d2230'; g.fillRect(cx - w / 2, y0 - hh / 2, w, hh);
+  g.strokeStyle = foe.real ? '#c9555c' : PAL.gold2; g.lineWidth = 1.4; g.strokeRect(cx - w / 2 + .7, y0 - hh / 2 + .7, w - 1.4, hh - 1.4);
+  g.fillStyle = foe.real ? '#ffd9d4' : PAL.parch; g.fillText(text, cx, y0 + 1); g.restore();
 }
 
 // ---------------- 战斗特效 ----------------
@@ -595,7 +709,10 @@ function spawnFx(b) {
       burst(x, y - lift * .6, e.color, 18, { angle: -Math.PI / 2, spread: 1.6, speed: 150, life: .6, size: 3.2 });
       S.shake = Math.max(S.shake, e.shake || 1.5);
     }
-    else if (e.type === 'wave') S.shake = Math.max(S.shake, e.shake || 4);
+    else if (e.type === 'wave') {
+      S.shake = Math.max(S.shake, e.shake || 4);
+      if (e.petals) for (let i = 0; i < 26; i++) { const [x, y] = P(Math.random() * WORLD_W, Math.random() * WORLD_H); burst(x, y - lift, PETAL_COLS[i % 3], 1, { angle: -.6, spread: .8, speed: 190, life: 1.1, size: 8, kind: 'petal', grav: 30 }); }
+    }
     else if (e.type === 'lance') { const [x, y] = P(e.x1, e.y1); burst(x, y - lift, e.color, 14, { speed: 130, life: .4, size: 3 }); S.shake = Math.max(S.shake, 3); }
     else if (e.type === 'dash') {
       const [x, y] = P(e.x2, e.y2);
@@ -1035,6 +1152,12 @@ function sceneFrame(dt) {
       battle._go = true;
       if (!battle.over) { SFX.play('fight'); S.shake = Math.max(S.shake, 4); const yM = (hexWorld(3, 0).y + hexWorld(4, 0).y) / 2; for (let i = 0; i < 7; i++) { const [x, y] = w2s(WORLD_W * (i + .5) / 7, yM); burst(x, y, i % 2 ? '#ffcf6a' : '#fff3cf', 6, { speed: 170, life: .45, size: 2.6, flat: true }); } }
     }
+    if (battle.heat > 1 && !battle.over) {   // 加时：四周泛红，越久越红
+      if (!battle._hot) { battle._hot = true; SFX.play('don'); S.shake = Math.max(S.shake, 6); }
+      const [cx, cy] = w2s(WORLD_W / 2, WORLD_H / 2), hg = g.createRadialGradient(cx, cy, S.U * 3, cx, cy, S.U * 9);
+      hg.addColorStop(0, 'rgba(255,50,30,0)'); hg.addColorStop(1, `rgba(255,50,30,${Math.min(.26, .1 + (battle.heat - 1) * .07) * (.8 + .2 * Math.sin(S.time * 6))})`);
+      g.fillStyle = hg; g.fillRect(-40, -40, S.W + 80, S.H + 80);
+    }
     spawnFx(battle);
     drawFx(g, battle);
     const list = battle.units.filter(u => !u.dead).sort((a, c) => a.y - c.y);
@@ -1049,12 +1172,21 @@ function sceneFrame(dt) {
       });
     }
   } else if (h) {
+    const foe = previewFoe();
+    if (foe) drawFoePreview(g, foe);
+    S.hint = prep ? drawStanceHints(g, h, foe) : null;
     const list = h.boardUnits().filter(u => u !== dragging).sort((a, b) => b.pos.r - a.pos.r);
     for (const u of list) drawPrepToken(g, u, false);
   }
+  if (battle) S.hint = null;
   if (h) {
     for (const u of h.benchUnits()) {
       if (u !== dragging) drawPrepToken(g, u, true);
+    }
+    if (STORE.setting('names')) for (const u of h.units) {
+      if (u === dragging || (battle && u.pos.type === 'board')) continue;
+      const a = S.anim.get(u.uid); if (a && a.kind === 'land' && a.t < 0) continue;   // 牌还在飞过来
+      const [x, y] = posToScreen(u.pos); drawName(g, u.card.name, x, y, u.pos.type === 'bench', S.hiCard === u.card.id ? '#ffe08a' : undefined);
     }
   }
 
@@ -1087,7 +1219,8 @@ function sceneFrame(dt) {
   // 拖动中的棋子
   if (dragging) {
     const [x, y] = [ui.drag.x + ui.drag.offX, ui.drag.y + ui.drag.offY];
-    drawToken(g, dragging.card, dragging.star, x, y, { alpha: .95, lift: S.U * .15, items: dragging.items, sx: 1.08, sy: 1.08 });
+    const st = S.hint && S.hint.get(dragging);
+    drawToken(g, dragging.card, dragging.star, x, y, { alpha: .95, lift: S.U * .15, items: dragging.items, sx: 1.08, sy: 1.08, ...(st ? { stance: st.on } : {}) });
   }
   g.restore();
 }

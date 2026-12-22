@@ -29,6 +29,9 @@ const STORE = (() => {
     del(k) { delete memory[k]; },
   };
 
+  // 难度越高，一局给的档案经验越多
+  const XP_RATE = { easy: .6, normal: 1, hard: 1.5 };
+
   // ---------------- 清洗 ----------------
   // 导入的文件可能来自别人，记录又会拼进页面，所以只认识的字段才留下，文字去掉 HTML 符号
   const str = (v, n = 24) => String(v == null ? '' : v).replace(/[<>&"'`\\]/g, '').slice(0, n);
@@ -50,6 +53,7 @@ const STORE = (() => {
     return {
       ts: int(m.ts, 0, 1e14), ver: str(m.ver, 12), rank: int(m.rank, 1, 8), round: int(m.round, 1, 200), level: int(m.level, 1, 9),
       mins: int(m.mins, 0, 1e4), xp: int(m.xp, 0, 1e4), star3: int(m.star3, 0, 50),
+      diff: Object.hasOwn(XP_RATE, m.diff) ? m.diff : '', slips: arr(m.slips, 6).filter(slipValid),   // 0.7.0 之前的记录没有这两项
       mains: traitIds(m.mains, 4), names: arr(m.names, 8).map(n => str(n, 16)),
       traits: arr(m.traits, 24).filter(t => Array.isArray(t) && Object.hasOwn(TRAITS, t[0])).map(t => [t[0], int(t[1], 0, 20), int(t[2], -1, 2)]),
       board: arr(m.board, 12).map(u => ({ card: cleanCard(u && u.card), star: int(u && u.star, 1, 3), items: arr(u && u.items, 3).filter(id => typeof id === 'string' && Object.hasOwn(ITEMS, id)) })),
@@ -60,7 +64,7 @@ const STORE = (() => {
   function cleanTotals(t) {
     t = t || {};
     const o = {};
-    for (const k of ['games', 'first', 'top4', 'sumRank', 'rounds', 'mins', 'star3', 'withS', 'trait6', 'streak', 'bestStreak']) o[k] = int(t[k], 0, 1e7);
+    for (const k of ['games', 'first', 'top4', 'sumRank', 'rounds', 'mins', 'star3', 'withS', 'trait6', 'streak', 'bestStreak', 'hardFirst']) o[k] = int(t[k], 0, 1e7);
     o.factions = {};
     for (const f of FACTIONS) if (t.factions && t.factions[f.id]) o.factions[f.id] = int(t.factions[f.id], 0, 1e6);
     return o;
@@ -68,7 +72,8 @@ const STORE = (() => {
   function cleanSettings(s) {
     const on = k => (s[k] === undefined ? true : !!s[k]);
     return { seenRules: !!s.seenRules, speed: [1, 2, 4].includes(s.speed) ? s.speed : 1, volume: s.volume === undefined ? 50 : int(s.volume, 0, 100), music: s.music === undefined ? 50 : int(s.music, 0, 100),
-      intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake'), autoPause: on('autoPause'),
+      intro: on('intro'), numbers: on('numbers'), petals: on('petals'), shake: on('shake'), autoPause: on('autoPause'), names: on('names'),
+      difficulty: Object.hasOwn(XP_RATE, s.difficulty) ? s.difficulty : '',   // 上次选的难度，空 = 还没选过
       guide: s.guide === undefined ? !s.seenRules : !!s.guide, guideSeen: arr(s.guideSeen, 30).map(x => str(x, 12)) };   // 新手引导：开关、学过的步骤
   }
   function cleanSave(d) {
@@ -120,6 +125,7 @@ const STORE = (() => {
     { name: '千樱之主', need: '等级达到 25', prog: (t, lv) => [lv, 25] },
     { name: '初次登顶', need: '拿到 1 次第一名', prog: t => [t.first, 1] },
     { name: '常胜将军', need: '拿到 10 次第一名', prog: t => [t.first, 10] },
+    { name: '逆风执棋', need: '难度选困难，拿到第一名', prog: t => [t.hardFirst, 1] },
     { name: '稳如老树', need: '连续 5 局进前四', prog: t => [t.bestStreak, 5] },
     { name: '三星收藏家', need: '累计合成 5 张 3 星', prog: t => [t.star3, 5] },
     { name: '传说驭者', need: '带着 S 卡拿到第一名', prog: t => [t.withS, 1] },
@@ -138,22 +144,22 @@ const STORE = (() => {
       const done = titleList().filter(t => t.done).map(t => t.name), L = levelOf(data.profile.xp);
       return { ...data.profile, ...L, totalXp: data.profile.xp, title: done.includes(data.profile.title) ? data.profile.title : done[0], frame: frameOf(L.level) };
     },
-    frames: FRAMES, titles: titleList, levelOf,
+    frames: FRAMES, titles: titleList, levelOf, xpRate: XP_RATE,
     totals: () => data.totals,
     matches: () => data.matches,
     setName(n) { data.profile.name = str(n, 8).trim(); save(); return data.profile.name; },
     setTitle(t) { data.profile.title = str(t, 20); save(); },
     setting(k, v) { if (v !== undefined) { data.settings[k] = v; save(); } return data.settings[k]; },
 
-    resetSettings() { const { seenRules, guide, guideSeen } = data.settings; data.settings = cleanSettings({ seenRules, guide, guideSeen }); save(); },
+    resetSettings() { const { seenRules, guide, guideSeen, difficulty } = data.settings; data.settings = cleanSettings({ seenRules, guide, guideSeen, difficulty }); save(); },
 
     // 记一局。返回这局拿到的经验、升级和新解锁的称号
     recordMatch(m) {
       const before = levelOf(data.profile.xp), had = new Set(titleList().filter(t => t.done).map(t => t.name));
-      m.xp = (RANK_XP[m.rank - 1] || 0) + m.round * 2 + m.star3 * 15;
+      m.xp = Math.round(((RANK_XP[m.rank - 1] || 0) + m.round * 2 + m.star3 * 15) * (XP_RATE[m.diff] || 1));
       const rec = cleanMatch(m), t = data.totals;
       t.games++; t.sumRank += rec.rank; t.rounds += rec.round; t.mins += rec.mins; t.star3 += rec.star3;
-      if (rec.rank === 1) { t.first++; if (rec.board.some(u => u.card.tier === 'S')) t.withS++; }
+      if (rec.rank === 1) { t.first++; if (rec.board.some(u => u.card.tier === 'S')) t.withS++; if (rec.diff === 'hard') t.hardFirst++; }
       if (rec.rank <= 4) { t.top4++; t.streak++; t.bestStreak = Math.max(t.bestStreak, t.streak); } else t.streak = 0;
       if (rec.traits.some(x => x[2] >= 2)) t.trait6++;
       for (const f of rec.mains) t.factions[f] = (t.factions[f] || 0) + 1;

@@ -39,7 +39,7 @@ function makeRand(fn) {
 }
 const Rand = makeRand(Math.random);
 
-const GAME_VERSION = '0.6.0';   // 写进对战记录和续局存档。卡牌或规则变了就加第二位：旧的续局存档会作废；只改界面加第三位
+const GAME_VERSION = '0.7.0';   // 写进对战记录和续局存档。卡牌或规则变了就加第二位：旧的续局存档会作废；只改界面加第三位
 
 // ---------------- 全局配置（数值都可以在这里调） ----------------
 const CONFIG = {
@@ -70,7 +70,10 @@ const CONFIG = {
   benchSize: 8,
   boardCols: 7, rowsPerSide: 4,   // 六边形格：每方 4 行 × 7 列
   prepTime: 40,          // 准备阶段秒数
-  battleTimeLimit: 30,   // 战斗超时秒数（超时算平局，双方都扣血）
+  overtime: 22,          // 打到这一秒进入加时：伤害每秒再涨 overtimeRamp，治疗和护盾减半
+  overtimeRamp: .2,
+  battleTimeLimit: 35,   // 加时也没打完就算平局，双方都扣血
+  baseDamage: r => 3 + Math.floor(r / 3),   // 输一场的基础扣血（r = 回合数）
   itemSlots: 3,          // 每个棋子最多带几件装备
 };
 
@@ -105,17 +108,17 @@ function describeBuff(b) {
 
 // 阵营：每张牌 1 个
 const FACTIONS = [
-  { id: 'fire',    name: '烈焰', color: '#c4452d', buffs: [{ atkPct: .14 }, { atkPct: .31 }, { atkPct: .62 }] },
+  { id: 'fire',    name: '烈焰', color: '#c4452d', buffs: [{ atkPct: .14 }, { atkPct: .29 }, { atkPct: .59 }] },
   { id: 'frost',   name: '寒霜', color: '#4e8fb3', buffs: [{ armor: 16, mr: 16 }, { armor: 28, mr: 28 }, { armor: 50, mr: 50 }] },
-  { id: 'thunder', name: '雷霆', color: '#c99a1c', buffs: [{ asPct: .22 }, { asPct: .42 }, { asPct: .62 }] },
-  { id: 'forest',  name: '森林', color: '#4a8650', buffs: [{ hpPct: .13 }, { hpPct: .26 }, { hpPct: .48 }] },
+  { id: 'thunder', name: '雷霆', color: '#c99a1c', buffs: [{ asPct: .22 }, { asPct: .45 }, { asPct: .66 }] },
+  { id: 'forest',  name: '森林', color: '#4a8650', buffs: [{ hpPct: .15 }, { hpPct: .3 }, { hpPct: .54 }] },
   { id: 'mech',    name: '机械', color: '#6e7479', buffs: [{ shield: 160 }, { shield: 330 }, { shield: 540 }] },
-  { id: 'shadow',  name: '暗影', color: '#6b4f98', buffs: [{ crit: .2 }, { crit: .4 }, { crit: .63 }] },
+  { id: 'shadow',  name: '暗影', color: '#6b4f98', buffs: [{ crit: .22 }, { crit: .45 }, { crit: .68 }] },
   { id: 'holy',    name: '圣光', color: '#b99b55', buffs: [{ lifesteal: .25 }, { lifesteal: .5 }, { lifesteal: .7 }] },
-  { id: 'ocean',   name: '深海', color: '#2e5d96', buffs: [{ regenPct: .023 }, { regenPct: .036 }, { regenPct: .066 }] },
-  { id: 'desert',  name: '黄沙', color: '#ad6d34', buffs: [{ spellPct: .3 }, { spellPct: .6 }, { spellPct: .84 }] },
+  { id: 'ocean',   name: '深海', color: '#2e5d96', buffs: [{ regenPct: .021 }, { regenPct: .033 }, { regenPct: .061 }] },
+  { id: 'desert',  name: '黄沙', color: '#ad6d34', buffs: [{ spellPct: .28 }, { spellPct: .55 }, { spellPct: .8 }] },
   { id: 'star',    name: '星辰', color: '#b0477c', scope: 'team',
-    buffs: [{ atkPct: .04, hpPct: .04 }, { atkPct: .1, hpPct: .1 }, { atkPct: .165, hpPct: .165 }] },
+    buffs: [{ atkPct: .05, hpPct: .05 }, { atkPct: .115, hpPct: .115 }, { atkPct: .19, hpPct: .19 }] },
 ];
 
 // 职业：每张牌 1~2 个；第一个职业决定基础属性和技能
@@ -146,6 +149,29 @@ const CLASSES = [
     skills: ['drain', 'curse'], nouns: ['术士', '巫师', '秘术师', '召唤师'] },
 ];
 
+// ---------------- 站位天赋 ----------------
+// 每个职业一条，开战那一刻看站位生效。和技能一样，只看牌的第一个职业。
+// v 是数值；text 里的 {v} 会换成实际数字。判断和生效在 battle.js 的 stanceMap / Battle
+const STANCES = {
+  guard:    { name: '掩护', v: 90,  text: '相邻的友军开局获得 {v} 点护盾（多个守卫不叠加）' },
+  brawler:  { name: '先锋', v: .15, text: '站在第一排时，生命 +{v}' },
+  knight:   { name: '侧翼', v: .18, text: '站在最左或最右一列时，攻击 +{v}' },
+  assassin: { name: '奔袭', v: 0,   text: '开场跳到离自己最远的敌人身后' },
+  marksman: { name: '独狙', v: .18, text: '身边没有相邻的友军时，攻速 +{v}' },
+  mage:     { name: '共鸣', v: 20,  text: '和另一名法师相邻时，初始法力 +{v}' },
+  priest:   { name: '祝祷', v: 12,  text: '相邻的友军初始法力 +{v}（多个祭司不叠加）' },
+  warlock:  { name: '咒印', v: 25,  text: '开战时诅咒正对面那一列最近的敌人：护甲和魔抗 −{v}，持续 6 秒' },
+};
+// 守卫的护盾随费用和星级提高，其余是固定值
+function stanceValue(card, star = 1) {
+  const s = STANCES[card.classes[0]];
+  return card.classes[0] === 'guard' ? Math.round(s.v * (1 + .3 * (card.cost - 1)) * SKILL_STAR_MULT[star - 1]) : s.v;
+}
+function stanceDesc(card, star = 1) {
+  const v = stanceValue(card, star);
+  return STANCES[card.classes[0]].text.replace('{v}', v < 1 ? Math.round(v * 100) + '%' : v);
+}
+
 for (const f of FACTIONS) { f.type = 'faction'; f.scope = f.scope || 'self'; f.levels = [2, 4, 6]; }
 for (const c of CLASSES) { c.type = 'class'; c.scope = c.scope || 'self'; c.levels = [2, 4, 6]; c.color = '#cfd6e0'; }
 const TRAITS = {};
@@ -158,7 +184,7 @@ for (const t of [...FACTIONS, ...CLASSES]) TRAITS[t.id] = t;
 const SPECIALS = {
   fire:     { key: 'burn', name: '灼烧', v: { pct: [.014, .036] },
               text: '烈焰成员的普攻和技能会点燃敌人：每秒损失 {pct} 最大生命，受到的治疗减半，持续 3 秒' },
-  frost:    { key: 'chill', name: '冰封', v: { slow: [.15, .25] },
+  frost:    { key: 'chill', name: '冰封', v: { slow: [.18, .3] },
               text: '敌人普攻寒霜成员时会被冻伤：攻速降低 {slow}，持续 2 秒' },
   thunder:  { key: 'spark', name: '静电', v: { n: [4, 3], k: [.7, 1.1] }, num: ['n'],
               text: '雷霆成员每第 {n} 次普攻放出闪电，对目标和附近 2 个敌人造成 {k} 攻击力的魔法伤害' },
@@ -333,9 +359,10 @@ const CARDS = (function generateCards() {
       const b = cls.base;
 
       const id = tier + String(i + 1).padStart(3, '0'), sig = SIGNATURES[id];
-      let name = sig && sig.name;
+      let name = sig && sig.name, look = i % 4;   // look：立绘用第几套造型（art.js）。同职业的四种称呼各一套
       if (tier !== 'S') {
         const noun = R.pick(cls.nouns);
+        look = cls.nouns.indexOf(noun);
         if (!name) {
           const words = FACTION_WORDS[faction], n = nameCount[faction + noun] || 0;
           nameCount[faction + noun] = n + 1;
@@ -344,7 +371,7 @@ const CARDS = (function generateCards() {
       }
 
       const card = {
-        id, tier, cost, name, faction, classes,
+        id, tier, cost, name, faction, classes, look,
         hp: Math.round(b.hp * hpScale * jitter()),
         atk: Math.round(b.atk * atkScale * jitter()),
         as: +(b.as * (0.95 + R.fn() * 0.1)).toFixed(2),
@@ -425,11 +452,11 @@ function pveWave(r) {
   if (r === 1) return { title: '野狼', mobs: [['wolf', 2]], scale: 1, loot: { comps: 1, gold: 0 } };
   if (r === 2) return { title: '狼群', mobs: [['wolf', 3]], scale: 1, loot: { comps: 1, gold: 2 } };
   if (r === 3) return { title: '狼王', mobs: [['wolf', 2], ['alpha', 1]], scale: 1, loot: { comps: 1, gold: 2 } };
-  // 倍率按模拟调过：AI 在这几回合打野怪的胜率大约 80%
-  if (r === 9) return { title: '石魔', mobs: [['golem', 2], ['owl', 2]], scale: 1.35, loot: { comps: 2, gold: 0 } };
-  if (r === 16) return { title: '鬼鸮巢', mobs: [['golem', 2], ['owl', 3]], scale: 2.4, loot: { comps: 2, gold: 3 } };
+  // 倍率按模拟调过：普通和困难 AI 混打时，这几波的胜率大约 80%
+  if (r === 9) return { title: '石魔', mobs: [['golem', 2], ['owl', 2]], scale: 2.25, loot: { comps: 2, gold: 0 } };
+  if (r === 16) return { title: '鬼鸮巢', mobs: [['golem', 2], ['owl', 3]], scale: 3.7, loot: { comps: 2, gold: 3 } };
   const k = (r - 23) / 7;   // 23、30、37 …
-  return { title: '赤龙', mobs: [['dragon', 1], ['golem', 2], ['owl', 2]], scale: 2.25 + 0.6 * k, loot: { comps: 2, gold: 5 } };
+  return { title: '赤龙', mobs: [['dragon', 1], ['golem', 2], ['owl', 2]], scale: 4.4 + 0.9 * k, loot: { comps: 2, gold: 5 } };
 }
 // 流沙法老召唤的沙俑：和野怪一样不计羁绊、不放技能
 function sandWarrior(hp, atk) {

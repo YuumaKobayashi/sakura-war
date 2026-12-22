@@ -3,7 +3,7 @@
  * art.js —— 美术资源全部由程序生成（不需要图片文件）
  *   PAL       调色板（暗黑奇幻：深石、金箔、幽光）
  *   ICONS     24×24 矢量图标：职业、阵营、装备、野怪、界面；同一份路径既能画在画布上，也能生成 SVG
- *   cardArt   每张卡的插画：阵营决定背景纹样，职业决定中间的徽记，品质决定金属质感
+ *   cardArt   每张卡的插画：阵营决定背景纹样，职业和称呼决定人物造型，品质决定金属质感
  *   glowSprite / stoneTexture  画布特效用的预渲染贴图
  * ========================================================= */
 
@@ -332,13 +332,146 @@ function metalFill(g, tier, y0, y1) {
 
 // ---------------- 角色剪影 ----------------
 // 逆光半身像：身体是深色剪影，边缘一圈阵营色的轮廓光，眼睛和法器发光。
-// 职业决定头饰和武器；每张卡按种子随机一点姿态。
-function heroShape(cls, hx, hy, u, H, R) {
-  const body = new Path2D(), gear = new Path2D(), glow = [];   // glow: [x, y, r] 发光点
-  const broad = ['guard', 'knight', 'brawler'].includes(cls);
-  const sw = broad ? 3.2 : 2.8;
+// 造型看两样东西：第一个职业 + card.look（同职业的四种称呼各一套，见 data.js 的 nouns），共 32 套；
+// 第二个职业再加一件配饰。这样同阵营的牌，小图上也分得开。
+//
+// 下面的图形都写成 SVG 路径，坐标以头的中心为原点，1 = 头的半高。头大约 ±.8 × ±1，肩在 y = 1.5～2，
+// 棋子的小圆图只看得到中心 ±3 以内，所以区别要做在头饰上。
+const SHAPES = {
+  // 头饰
+  bucket: 'M-1.05 .9V-.5Q-1.05-1.45 0-1.5Q1.05-1.45 1.05-.5V.9Z M0-1.4Q-1.6-3-2.4-1.2Q-1.2-2 0-1.1Z',
+  kettle: 'M-2.1-.45Q0-1.15 2.1-.45Q1.9-.05 0-.2Q-1.9-.05-2.1-.45Z M-1.05-.6Q-1-1.9 0-1.95Q1-1.9 1.05-.6Z M-.12-1.9H.12V-2.5H-.12Z',
+  greatHelm: 'M-1.2 1.2V-1.25L-.85-1.6H.85L1.2-1.25V1.2Z M-1.2-.95L-2-1.7L-1.2-.35Z M1.2-.95L2-1.7L1.2-.35Z',
+  winged: 'M-1 .7V-.5Q-1-1.4 0-1.45Q1-1.4 1-.5V.7Z M-.9-.5Q-2.7-1.2-2.6-3Q-2-2.4-1.7-2.5Q-1.7-1.9-1.35-1.95Q-1.3-1.4-.8-1.2Z M.9-.5Q2.7-1.2 2.6-3Q2-2.4 1.7-2.5Q1.7-1.9 1.35-1.95Q1.3-1.4 .8-1.2Z',
+  horns: 'M-.5-.7Q-1.8-1.1-1.9-2.4Q-1.3-1.4-.3-.3Z M.5-.7Q1.8-1.1 1.9-2.4Q1.3-1.4 .3-.3Z',
+  topknot: 'M-.85-.35Q-.8-1.15 0-1.15Q.8-1.15 .85-.35L.95-.1H-.95Z M-.5-1.55A.5.5 0 1 0 .5-1.55A.5.5 0 1 0-.5-1.55Z M.8-.45L2.5-1.1L2-.55L2.7-.2L.85-.1Z',
+  mane: 'M-1 .9L-1.9 1.1L-1.35.3L-2.2-.1L-1.4-.5L-2-1.4L-1.05-1.2L-1.1-2.3L-.35-1.6L.1-2.7L.5-1.6L1.3-2.2L1.15-1.2L2.1-1.3L1.45-.4L2.2 0L1.35.35L1.8 1.1L1 .9Q1.2-.7 0-.8Q-1.2-.7-1 .9Z',
+  crest: 'M-1 .85V-.4Q-1-1.3 0-1.35Q1-1.3 1-.4V.85L.5.35V-.1H-.5V.35Z M-1.3-1.1Q-1.2-2.75 .3-2.7Q1.75-2.5 1.6-.9Q1.2-1.6 .1-1.6Q-.9-1.6-1.3-1.1Z',
+  plume: 'M-1 .85V-.4Q-1-1.35 0-1.4Q1-1.35 1-.4V.85L0 1.2Z M0-1.3Q-.5-2.9 .7-3.1Q2.3-3.1 2.3-1.3Q1.7-2.2 .9-2Q.5-1.9 .25-1.3Z',
+  hornHelm: 'M-1 .8V-.4Q-1-1.35 0-1.4Q1-1.35 1-.4V.8Z M-.8-.8Q-2.2-1.2-2-2.9Q-1.5-1.6-.6-1.2Z M.8-.8Q2.2-1.2 2-2.9Q1.5-1.6 .6-1.2Z',
+  ranger: 'M-1.05.2Q-1.2-1.3-.1-1.4Q1-1.4 1.05-.2L2.3.05Q1.3.35.6-.1L-.9-.1Z M-.6-1.1Q-2.4-1.6-2.9-2.9Q-1.6-2.5-.2-1.4Z M-1 0Q-1.7.8-1.5 1.8L-.8 1.2Z',
+  kabuto: 'M-1.1-.2Q-1.1-1.5 0-1.55Q1.1-1.5 1.1-.2Z M-1.05-.5L-2.3.6L-2 1.3L-1 .7Z M1.05-.5L2.3.6L2 1.3L1 .7Z M0-1.15Q-1.5-1.5-1.55-3.1Q-1-2 0-1.9Q1-2 1.55-3.1Q1.5-1.5 0-1.15Z',
+  hood: 'M-1.35 1.5Q-1.6-.7.3-2.1Q1.6-.6 1.35 1.5Z',
+  ninja: 'M-.95.95Q-1.1-1.15 0-1.2Q1.1-1.15.95.95Z M.8-.75L2.6-1.7L2.2-1L2.9-.6L.95-.35Z M-1.05-.75H1.05V-.35H-1.05Z',
+  beast: 'M-1.3 1.5Q-1.6-.5-1.25-1.1L-1.55-2.5L-.5-1.6Q0-1.75.5-1.6L1.55-2.5L1.25-1.1Q1.6-.5 1.3 1.5Z',
+  kasa: 'M0-1.9Q.35-1.8 2.7-.15Q0 .35-2.7-.15Q-.35-1.8 0-1.9Z M-1 .1L-1.25 1.3H1.25L1 .1Z',
+  roundHood: 'M-1.2 1.4Q-1.5-1.5 0-1.55Q1.5-1.5 1.2 1.4Z M.8-1.2Q2.2-2.8 2.8-2.6Q1.8-1.8 1.1-.9Z',
+  broadHat: 'M-2.4-.75Q-1.2-.3 0-.4Q1.2-.3 2.4-.75Q1.6.05 0 .05Q-1.6.05-2.4-.75Z M-1.1-.4L-.85-1.7Q-.4-1.4 0-1.45Q.4-1.4.85-1.7L1.1-.4Z',
+  elf: 'M-1-.1Q-1.1-1.25 0-1.3Q1.1-1.25 1-.1L1.35 2.4L.8 1.2Q.9-.3 0-.55Q-.9-.3-.8 1.2L-1.35 2.4Z M-.75 0L-2.2-.75L-.8.45Z M.75 0L2.2-.75L.8.45Z M0-1L.3-1.9L0-2.35L-.3-1.9Z',
+  goggles: 'M-1-.3Q-1-1.25 0-1.3Q1-1.25 1-.3Z M-1.2-.5H1.2V-.1H-1.2Z M.7-1L2-1.9L1.7-1.2L2.4-1L.95-.55Z M-1 .35H1L.6 1.2H-.6Z',
+  wizard: 'M-1.9-.55Q0-1.1 1.9-.55Q0-.2-1.9-.55Z M-1-.7Q-.2-2.4 1.3-3.6Q.6-2.2 1-.7Z',
+  eboshi: 'M-.8-.55L-.7-2.5Q-.5-3.2.2-3Q.95-2.8.75-1.9L.85-.55Q0-.25-.8-.55Z M-1-.6H1V-.3H-1Z',
+  flames: 'M-1.05.1Q-1.6-1-1.05-2Q-.9-1.45-.6-1.4Q-.9-2.6 0-3.4Q0-2.4.45-1.9Q.7-2.2.65-2.8Q1.65-1.6 1.05.1Q.8-.85 0-.9Q-.8-.85-1.05.1Z',
+  scholar: 'M-1.9-1.35L0-2.1L1.9-1.35L0-.65Z M-.95-.95V-.35Q0 0 .95-.35V-.95L0-.6Z M1.6-1.4H1.8V.2L1.95.7H1.45L1.6.2Z',
+  mitre: 'M-.9-.5V-1.6Q-.5-2.6 0-2.9Q.5-2.6.9-1.6V-.5Z',
+  veil: 'M-1.15-.2Q-1.2-1.4 0-1.45Q1.2-1.4 1.15-.2Q1.3 1.2 1.9 2.5H.9Q1.1.3.75-.4Q0-.9-.75-.4Q-1.1.3-.9 2.5H-1.9Q-1.3 1.2-1.15-.2Z',
+  beads: 'M-1.5 1.25A.36.36 0 1 0-.8 1.25A.36.36 0 1 0-1.5 1.25Z M-1.2 1.85A.36.36 0 1 0-.5 1.85A.36.36 0 1 0-1.2 1.85Z M-.36 2.1A.36.36 0 1 0.36 2.1A.36.36 0 1 0-.36 2.1Z M.5 1.85A.36.36 0 1 0 1.2 1.85A.36.36 0 1 0 .5 1.85Z M.8 1.25A.36.36 0 1 0 1.5 1.25A.36.36 0 1 0 .8 1.25Z',
+  songHair: 'M-.95.3Q-1.2-1.25 0-1.3Q1.2-1.25.95.3L1.5 2.9L.9 2Q1-.2 0-.6Q-1-.2-.9 2L-1.5 2.9Z M-.95-.4Q-2.2-.5-2.7-1.6Q-1.8-1.4-1.6-1.6Q-1.4-1.2-.8-1Z M.95-.4Q2.2-.5 2.7-1.6Q1.8-1.4 1.6-1.6Q1.4-1.2.8-1Z',
+  ram: 'M-1.3 1.4Q-1.5-1.4 0-1.5Q1.5-1.4 1.3 1.4Z M-.9-1C-2.6-2.4-2.8-.2-1.9.2Q-2.2-1.2-1.1-.6Z M.9-1C2.6-2.4 2.8-.2 1.9.2Q2.2-1.2 1.1-.6Z',
+  witch: 'M-2.6-.3Q-1.3-1 0-.95Q1.3-1 2.6-.3Q1.2-.35 0-.3Q-1.2-.35-2.6-.3Z M-1.05-.8Q-.9-2.1-.2-2.8Q-.9-3.3-1.9-2.9Q-.9-4 .5-3Q1-2 1.05-.8Z',
+  turban: 'M-1.15-.25Q-1.7-1-1-1.6Q0-2.4 1-1.6Q1.7-1 1.15-.25Q0-.7-1.15-.25Z M0-1.7Q-.35-2.4 0-3.1Q.35-2.4 0-1.7Z M-1.05-.2L-1.6 1.8L-.8 1Z',
+  antlers: 'M-1.2 1.4Q-1.4-1.3 0-1.35Q1.4-1.3 1.2 1.4Z M-.5-1.1Q-1.2-1.7-1.2-2.5L-2-2.9L-1.2-2.8L-1-3.6L-.9-2.7Q-.8-1.9-.2-1.4Z M-1.15-1.9L-2.3-2.1L-1.1-1.6Z M.5-1.1Q1.2-1.7 1.2-2.5L2-2.9L1.2-2.8L1-3.6L.9-2.7Q.8-1.9.2-1.4Z M1.15-1.9L2.3-2.1L1.1-1.6Z',
+  // 武器和法器
+  kite: 'M-3.6 2.2H-.4L-.6 4.4Q-2 6.2-2 6.6Q-2 6.2-3.4 4.4Z',
+  tower: 'M-3.1 1.7Q-1.7 1.3-.3 1.7V8H-3.1Z',
+  wall: 'M-2.6 2.3L0 1.8L2.6 2.3V8H-2.6Z M-.15 2.4H.15V8H-.15Z',
+  roundShield: 'M-4 3.4A1.7 1.7 0 1 0-.6 3.4A1.7 1.7 0 1 0-4 3.4Z',
+  spear: 'M2.45-1.8H2.7V8H2.45Z M2.575-3.6L3-1.9L2.575-1.5L2.15-1.9Z',
+  lance: 'M2.4 8L3.6-3.6L3.9-3.5L3 8Z M3.55-3.1L5.2-2.4L3.4-2Z',
+  greatsword: 'M2.3-3.3L2.65-3.8L3-3.3V1.4H3.7V1.8H2.9V3H2.4V1.8H1.6V1.4H2.3Z',
+  sabre: 'M2 3.2Q3.9 1 3.7-2.6Q4.6.8 2.4 3.6Z M1.5 2.7L2.9 3.8L2.7 4.1L1.3 3Z',
+  mace: 'M2.4-.6H2.75V8H2.4Z M2.575-2.7L3-2.1L3.6-2.2L3.5-1.6L4-1.2L3.5-.8L3.6-.2L3-.3L2.575.2L2.15-.3L1.55-.2L1.65-.8L1.15-1.2L1.65-1.6L1.55-2.2L2.15-2.1Z',
+  axe: 'M1.6 3.4L4.2-2.4L4.6-2.2L2.1 3.6Z M3.9-1.6Q6.2-2.6 5.6-.2Q5-1 4.4-.6Z',
+  twinAxe: 'M2 3.4L2.9-2L3.25-1.95L2.5 3.5Z M2.75-1.7Q3.9-3 4.4-1.4Q3.6-1.3 3-.4Z M-2 3.4L-2.9-2L-3.25-1.95L-2.5 3.5Z M-2.75-1.7Q-3.9-3-4.4-1.4Q-3.6-1.3-3-.4Z',
+  fists: 'M1.5 1.6Q1.4.3 2.4.2Q3.7.2 3.6 1.5Q3.6 2.6 2.6 2.6Q1.6 2.6 1.5 1.6Z M-1.5 1.6Q-1.4.3-2.4.2Q-3.7.2-3.6 1.5Q-3.6 2.6-2.6 2.6Q-1.6 2.6-1.5 1.6Z',
+  trident: 'M2.45-1.2H2.7V8H2.45Z M1.8-3.1L2 -1.5H2.4V-3.5L2.575-3.9L2.75-3.5V-1.5H3.15L3.35-3.1L3.5-1.1H1.65Z',
+  daggers: 'M2.4 2.2L3.4-.8L3.1 2.4Z M-2.4 2.6L-3.6-.2L-3.1 2.8Z',
+  katana: 'M-3.4 3L2.6-2.9Q3-3 3-2.6L-3.1 3.4Z M1.1-1.9L2.1-.9L1.9-.7L.9-1.7Z',
+  claws: 'M2.2 2.6Q2 .6 1.7-.4Q2.5.8 2.6 2.4Q2.8.6 2.7-.9Q3.3.8 3 2.4Q3.5 1 3.7-.3Q3.9 1.4 3.3 2.9Z',
+  shortblade: 'M2 2.9L3.3-1.2L3.7-1L2.6 3.1Z M1.7 2.3L3 2.8L2.9 3.1L1.6 2.6Z',
+  longbow: 'M-3.2-3.4Q-6 1.4-3.2 6.200Q-5.500 1.400-3.200-3.400Z',
+  recurve: 'M2.3-2.9Q2.9-2.5 3-1.800Q4.600 .6 3 3.200Q2.900 4 2.300 4.300Q2.600 3.500 2.600 3Q3.900.600 2.600-1.700Q2.600-2.300 2.300-2.900Z M2.350-2.700H2.450V4.200H2.350Z',
+  rifle: 'M-2.600 3.300L2.900-2.900L3.250-2.600L-.6 1.900L-1.500 3.600Z',
+  crossbow: 'M1.200 2.900L3-.6L3.400-.4L1.700 3.200Z M1.500-1.500Q3.300-1.900 4.500.4L4.250.6Q3.200-1 1.500-1.100Z',
+  staff: 'M3-2.400H3.320V8H3Z',
+  talisman: 'M1.900-1.900L2.800-2.100L3.200-.3L2.300-.1Z M2.300.7L3.200.8L3 2.500L2.100 2.400Z M-2.800-2.100L-1.900-1.900L-2.300-.1L-3.200-.3Z M-3.200.8L-2.300.7L-2.100 2.400L-3 2.500Z',
+  tome: 'M0 2.500Q-1.200 1.800-2.700 2.100V4.300Q-1.200 4 0 4.700Q1.200 4 2.700 4.300V2.100Q1.200 1.800 0 2.500Z',
+  sunStaff: 'M-3.300-2H-3V8H-3.300Z M-4-2.600A.85.85 0 1 0-2.300-2.600A.85.85 0 1 0-4-2.600Z',
+  crossStaff: 'M2.400-3H2.750V8H2.400Z M1.700-2.200H3.450V-1.850H1.700Z',
+  ringStaff: 'M2.450-1.200H2.700V8H2.450Z M1.700-2.200A.87.87 0 1 0 3.450-2.200A.87.87 0 1 0 1.700-2.200Z M2.050-2.200A.52.52 0 1 1 3.100-2.200A.52.52 0 1 1 2.050-2.200Z',
+  harp: 'M1.700 3.400Q1.300-.5 3.500-1.500Q4 -.9 3.500-.4Q2.200.3 2.200 3.200Z M1.700 3L3.700 1.900L3.500-.6L3.800-.6L4 2.200L1.900 3.500Z',
+  crookStaff: 'M2.500-1.400Q2.300-2.900 3.300-3Q4.200-2.800 3.800-1.900Q3.700-1.500 3.300-1.700Q3.600-2.400 3.200-2.500Q2.800-2.400 2.850-1.400V8H2.500Z',
+  scythe: 'M2.700-2.600L3-2.600L2.700 8H2.300Z M3-2.700Q.6-3.900-.9-2.300Q1.100-2.700 2.900-1.900Z',
+  // 第二个职业的配饰
+  a_guard: 'M-3.300 1.900A1 1 0 1 0-1.300 1.900A1 1 0 1 0-3.300 1.900Z',
+  a_brawler: 'M-2.900 1.700L-2.700.5L-2.200 1.400L-1.800.4L-1.600 1.500Z M2.900 1.700L2.700.5L2.200 1.400L1.800.4L1.600 1.500Z',
+  a_knight: 'M-1.500 1.500Q-3.200 1.300-3.600-.3L-3.300 3L-2.200 6H-3.800L-4 2Z M1.500 1.500Q3.200 1.300 3.600-.3L3.300 3L2.200 6H3.800L4 2Z',
+  a_assassin: 'M-1.200 1.100Q0 1.900 1.200 1.100L1.300 1.700Q0 2.500-1.300 1.700Z M-1 1.400L-3.400.7L-2.900 1.500L-3.600 2.100L-1.100 2Z',
+  a_marksman: 'M-2-.9L-1.300 1.600H-1.700L-2.300-.7Z M-2.700-.6L-1.700 1.800H-2.100L-3-.4Z M-1.300-1.200L-.95 1.300H-1.300L-1.600-1.100Z M-2.300-1.500L-1.900-.8L-2.500-.5Z M-3.100-1L-2.600-.4L-3.200-.1Z',
+};
+const _shape = {};
+const shapeOf = id => _shape[id] || (_shape[id] = new Path2D(SHAPES[id]));
+
+const EYES = [[-.32, 0, .2], [.32, 0, .2]], eyesAt = (dy, k = 1) => EYES.map(([x, y, r]) => [x, y + dy, r * k]);
+// 每个职业四套，顺序和 data.js 里 nouns 的顺序一致。s：用到的图形；glow：发光点 [x, y, 半径]；body：broad 宽肩带肩甲
+const LOOKS = {
+  guard: [
+    { s: ['bucket', 'kite'], glow: [[-.5, -.05, .14], [.5, -.05, .14]] },                          // 盾卫：桶盔、羽饰、鸢形盾
+    { s: ['kettle', 'spear', 'tower'], glow: eyesAt(.15, .8) },                                    // 守望者：宽檐铁帽、长矛
+    { s: ['greatHelm', 'wall'], glow: [[-.45, -.2, .15], [.45, -.2, .15], [0, -.2, .12]] },        // 铁壁：方头盔、整面墙盾
+    { s: ['winged', 'roundShield'], glow: [[0, -.05, .17]] },                                      // 哨兵：双翼盔、圆盾
+  ],
+  brawler: [
+    { s: ['horns', 'axe'], glow: eyesAt(.05, .8) },                                                // 蛮兵：犄角、大斧
+    { s: ['topknot', 'fists'], glow: [...eyesAt(.1, .8), [2.5, 1.4, .3], [-2.5, 1.4, .3]] },        // 拳师：发髻、头带、拳套
+    { s: ['mane', 'twinAxe'], glow: eyesAt(0, 1.3) },                                              // 狂战士：乱发、双斧
+    { s: ['crest', 'trident'], glow: [[-.3, .1, .14], [.3, .1, .14]] },                             // 角斗士：鸡冠盔、三叉戟
+  ],
+  knight: [
+    { s: ['plume', 'greatsword'], glow: [[-.3, -.1, .14], [.3, -.1, .14]] },                       // 骑士：长缨盔、大剑
+    { s: ['hornHelm', 'lance'], glow: [[0, 0, .16]] },                                             // 枪骑：角盔、骑枪
+    { s: ['ranger', 'sabre'], glow: eyesAt(.15, .8) },                                             // 游骑：翎羽帽、弯刀
+    { s: ['kabuto', 'mace'], glow: eyesAt(.1, 1) },                                                // 重骑：兜（月牙前立）、钉锤
+  ],
+  assassin: [
+    { s: ['hood', 'daggers'], glow: eyesAt(-.05, 1.1) },                                           // 刺客：尖兜帽、双匕首
+    { s: ['ninja', 'katana'], glow: eyesAt(-.02, 1) },                                             // 影刃：忍者头巾、太刀
+    { s: ['beast', 'claws'], glow: eyesAt(0, 1.4) },                                               // 猎手：兽耳兜帽、钢爪
+    { s: ['kasa', 'shortblade'], glow: [[.3, .35, .17]] },                                         // 夜行者：斗笠、短刀
+  ],
+  marksman: [
+    { s: ['roundHood', 'longbow'], glow: eyesAt(.1, .9) },                                         // 弓手：圆兜帽、羽毛、长弓
+    { s: ['broadHat', 'rifle'], glow: eyesAt(.2, .8) },                                            // 枪手：宽檐帽、火枪
+    { s: ['elf', 'recurve'], glow: eyesAt(.05, .8) },                                              // 游侠：尖耳长发、反曲弓
+    { s: ['goggles', 'crossbow'], glow: [[.4, -.3, .34]] },                                        // 神射手：单片镜、弩
+  ],
+  mage: [
+    { s: ['wizard', 'staff'], glow: [[3.16, -2.8, .75], ...eyesAt(.1, .8)] },                      // 法师：尖帽、法杖
+    { s: ['eboshi', 'talisman'], glow: [...eyesAt(.1, .8), [2.55, -1.1, .2], [-2.55, -1.1, .2], [2.6, 1.6, .2], [-2.6, 1.6, .2]] },   // 咒术师：乌帽、符纸
+    { s: ['flames'], glow: [...eyesAt(.1, 1), [-2.5, -.6, .5], [2.5, -.6, .5], [0, 2.9, .55]] },   // 元素使：焰发、三颗元素球
+    { s: ['scholar', 'tome'], glow: [...eyesAt(.15, .8), [0, 3, .7]] },                            // 学者：方帽、翻开的书
+  ],
+  priest: [
+    { s: ['mitre', 'sunStaff'], glow: [[-3.15, -2.6, .9], [0, -1.2, 1.9, 'halo']] },               // 祭司：主教冠、日轮杖
+    { s: ['veil', 'crossStaff'], glow: [[2.575, -2, .6]] },                                        // 医者：头纱、十字杖
+    { s: ['beads', 'ringStaff'], glow: [[2.575, -2.2, .4], [0, -.45, .14]] },                      // 僧侣：光头、佛珠、锡杖
+    { s: ['songHair', 'harp'], glow: [[2.8, .8, .6], ...eyesAt(.1, .6)] },                         // 圣歌者：羽饰长发、竖琴
+  ],
+  warlock: [
+    { s: ['ram'], glow: [[-2.9, 2.4, .85], ...eyesAt(.05, 1.2)] },                                 // 术士：羊角兜帽、法球
+    { s: ['witch', 'crookStaff'], glow: [...eyesAt(.15, 1), [3.3, -2.2, .4]] },                    // 巫师：歪尖帽、弯头杖
+    { s: ['turban'], glow: [[0, -1.15, .4], ...eyesAt(.1, .7), [-2.6, .2, .55], [2.6, .2, .55]] }, // 秘术师：缠头、额上的宝石、两颗浮珠
+    { s: ['antlers', 'scythe'], glow: eyesAt(0, 1.3) },                                            // 召唤师：鹿角、镰刀
+  ],
+};
+const ACCESSORY_GLOW = { mage: [[0, -.2, 2.2, 'ring']], priest: [[0, -1.5, 1.5, 'halo']], warlock: [[-2.3, -1.7, .5]] };   // 副职业是这三种时，配饰是光
+const lookOf = card => card.look ?? (CARD_BY_ID[card.id] ? CARD_BY_ID[card.id].look : hashStr(card.id) % 4);   // 旧战绩里的牌没有 look，按编号找回来
+
+function heroShape(card, hx, hy, u, H) {
+  const [cls, sub] = card.classes, look = LOOKS[cls][lookOf(card)];
+  const broad = ['guard', 'knight', 'brawler'].includes(cls), sw = broad ? 3.2 : 2.8;
+  const body = new Path2D(), gear = new Path2D(), at = new DOMMatrix([u, 0, 0, u, hx, hy]);
   // 躯干和肩
-  body.moveTo(hx - sw - .5 * u / u, H);
   body.moveTo(hx - (sw + .3) * u, H);
   body.lineTo(hx - sw * u, hy + 2.7 * u);
   body.quadraticCurveTo(hx - (sw - .2) * u, hy + 1.55 * u, hx - 1.3 * u, hy + 1.45 * u);
@@ -350,114 +483,63 @@ function heroShape(cls, hx, hy, u, H, R) {
   body.ellipse(hx, hy, .82 * u, 1 * u, 0, 0, Math.PI * 2);
   // 肩甲
   if (broad) for (const sx of [-1, 1]) { body.moveTo(hx + sx * 2.3 * u + 1.15 * u, hy + 1.9 * u); body.ellipse(hx + sx * 2.3 * u, hy + 1.9 * u, 1.15 * u, .8 * u, sx * .3, 0, Math.PI * 2); }
-  const eyes = (dy = 0, c = 1) => { glow.push([hx - .32 * u, hy + dy * u, .2 * u * c], [hx + .32 * u, hy + dy * u, .2 * u * c]); };
-
-  switch (cls) {
-    case 'guard': // 桶盔 + 羽饰 + 鸢形盾
-      gear.moveTo(hx - 1.05 * u, hy + .9 * u); gear.lineTo(hx - 1.05 * u, hy - .5 * u);
-      gear.quadraticCurveTo(hx - 1.05 * u, hy - 1.45 * u, hx, hy - 1.5 * u); gear.quadraticCurveTo(hx + 1.05 * u, hy - 1.45 * u, hx + 1.05 * u, hy - .5 * u);
-      gear.lineTo(hx + 1.05 * u, hy + .9 * u); gear.closePath();
-      gear.moveTo(hx, hy - 1.4 * u); gear.quadraticCurveTo(hx - 1.6 * u, hy - 3 * u, hx - 2.4 * u, hy - 1.2 * u); gear.quadraticCurveTo(hx - 1.2 * u, hy - 2 * u, hx, hy - 1.1 * u);
-      gear.moveTo(hx - 3.6 * u, hy + 2.2 * u); gear.lineTo(hx - .4 * u, hy + 2.2 * u); gear.lineTo(hx - .6 * u, hy + 4.4 * u);
-      gear.quadraticCurveTo(hx - 2 * u, hy + 6.2 * u, hx - 2 * u, hy + 6.6 * u); gear.quadraticCurveTo(hx - 2 * u, hy + 6.2 * u, hx - 3.4 * u, hy + 4.4 * u); gear.closePath();
-      glow.push([hx - .5 * u, hy - .05 * u, .14 * u], [hx + .5 * u, hy - .05 * u, .14 * u]);
-      break;
-    case 'knight': // 角盔 + 骑枪
-      gear.moveTo(hx - 1 * u, hy + .8 * u); gear.lineTo(hx - 1 * u, hy - .4 * u); gear.quadraticCurveTo(hx - 1 * u, hy - 1.35 * u, hx, hy - 1.4 * u);
-      gear.quadraticCurveTo(hx + 1 * u, hy - 1.35 * u, hx + 1 * u, hy - .4 * u); gear.lineTo(hx + 1 * u, hy + .8 * u); gear.closePath();
-      for (const sx of [-1, 1]) { gear.moveTo(hx + sx * .8 * u, hy - .8 * u); gear.quadraticCurveTo(hx + sx * 2.2 * u, hy - 1.2 * u, hx + sx * 2 * u, hy - 2.9 * u); gear.quadraticCurveTo(hx + sx * 1.5 * u, hy - 1.6 * u, hx + sx * .6 * u, hy - 1.2 * u); gear.closePath(); }
-      gear.moveTo(hx + 2.4 * u, H); gear.lineTo(hx + 3.6 * u, hy - 3.6 * u); gear.lineTo(hx + 3.9 * u, hy - 3.5 * u); gear.lineTo(hx + 3 * u, H); gear.closePath();
-      gear.moveTo(hx + 3.55 * u, hy - 3.1 * u); gear.lineTo(hx + 5.2 * u, hy - 2.4 * u); gear.lineTo(hx + 3.4 * u, hy - 2 * u); gear.closePath();
-      glow.push([hx, hy, .16 * u]);
-      break;
-    case 'brawler': // 犄角 + 扛在肩上的斧
-      for (const sx of [-1, 1]) { gear.moveTo(hx + sx * .5 * u, hy - .7 * u); gear.quadraticCurveTo(hx + sx * 1.8 * u, hy - 1.1 * u, hx + sx * 1.9 * u, hy - 2.4 * u); gear.quadraticCurveTo(hx + sx * 1.3 * u, hy - 1.4 * u, hx + sx * .3 * u, hy - .3 * u); gear.closePath(); }
-      gear.moveTo(hx + 1.6 * u, hy + 3.4 * u); gear.lineTo(hx + 4.2 * u, hy - 2.4 * u); gear.lineTo(hx + 4.6 * u, hy - 2.2 * u); gear.lineTo(hx + 2.1 * u, hy + 3.6 * u); gear.closePath();
-      gear.moveTo(hx + 3.9 * u, hy - 1.6 * u); gear.quadraticCurveTo(hx + 6.2 * u, hy - 2.6 * u, hx + 5.6 * u, hy - .2 * u); gear.quadraticCurveTo(hx + 5 * u, hy - 1 * u, hx + 4.4 * u, hy - .6 * u); gear.closePath();
-      eyes(.05, .8);
-      break;
-    case 'assassin': // 尖兜帽 + 面罩 + 反握匕首
-      gear.moveTo(hx - 1.35 * u, hy + 1.5 * u); gear.quadraticCurveTo(hx - 1.6 * u, hy - .7 * u, hx + .3 * u, hy - 2.1 * u);
-      gear.quadraticCurveTo(hx + 1.6 * u, hy - .6 * u, hx + 1.35 * u, hy + 1.5 * u); gear.closePath();
-      gear.moveTo(hx + 2.4 * u, hy + 2.2 * u); gear.lineTo(hx + 3.4 * u, hy - .8 * u); gear.lineTo(hx + 3.1 * u, hy + 2.4 * u); gear.closePath();
-      gear.moveTo(hx - 2.4 * u, hy + 2.6 * u); gear.lineTo(hx - 3.6 * u, hy - .2 * u); gear.lineTo(hx - 3.1 * u, hy + 2.8 * u); gear.closePath();
-      eyes(-.05, 1.1);
-      break;
-    case 'marksman': // 圆兜帽 + 羽毛 + 长弓
-      gear.moveTo(hx - 1.2 * u, hy + 1.4 * u); gear.quadraticCurveTo(hx - 1.5 * u, hy - 1.5 * u, hx, hy - 1.55 * u); gear.quadraticCurveTo(hx + 1.5 * u, hy - 1.5 * u, hx + 1.2 * u, hy + 1.4 * u); gear.closePath();
-      gear.moveTo(hx + .8 * u, hy - 1.2 * u); gear.quadraticCurveTo(hx + 2.2 * u, hy - 2.8 * u, hx + 2.8 * u, hy - 2.6 * u); gear.quadraticCurveTo(hx + 1.8 * u, hy - 1.8 * u, hx + 1.1 * u, hy - .9 * u); gear.closePath();
-      gear.moveTo(hx - 3.2 * u, hy - 3.4 * u); gear.quadraticCurveTo(hx - 6 * u, hy + 1.4 * u, hx - 3.2 * u, hy + 6.2 * u); gear.quadraticCurveTo(hx - 5.5 * u, hy + 1.4 * u, hx - 3.2 * u, hy - 3.4 * u);
-      eyes(.1, .9);
-      break;
-    case 'mage': // 尖帽 + 法杖（顶端法球发光）
-      gear.moveTo(hx - 1.9 * u, hy - .55 * u); gear.quadraticCurveTo(hx, hy - 1.1 * u, hx + 1.9 * u, hy - .55 * u); gear.quadraticCurveTo(hx, hy - .2 * u, hx - 1.9 * u, hy - .55 * u);
-      gear.moveTo(hx - 1 * u, hy - .7 * u); gear.quadraticCurveTo(hx - .2 * u, hy - 2.4 * u, hx + 1.3 * u, hy - 3.6 * u); gear.quadraticCurveTo(hx + .6 * u, hy - 2.2 * u, hx + 1 * u, hy - .7 * u); gear.closePath();
-      gear.rect(hx + 3 * u, hy - 2.4 * u, .32 * u, H - hy + 2.4 * u);
-      glow.push([hx + 3.16 * u, hy - 2.8 * u, .75 * u]);
-      eyes(.1, .8);
-      break;
-    case 'priest': // 主教冠 + 光环 + 日轮权杖
-      gear.moveTo(hx - .9 * u, hy - .5 * u); gear.lineTo(hx - .9 * u, hy - 1.6 * u); gear.quadraticCurveTo(hx - .5 * u, hy - 2.6 * u, hx, hy - 2.9 * u);
-      gear.quadraticCurveTo(hx + .5 * u, hy - 2.6 * u, hx + .9 * u, hy - 1.6 * u); gear.lineTo(hx + .9 * u, hy - .5 * u); gear.closePath();
-      gear.rect(hx - 3.3 * u, hy - 2 * u, .3 * u, H - hy + 2 * u);
-      gear.moveTo(hx - 2.3 * u, hy - 2.6 * u); gear.arc(hx - 3.15 * u, hy - 2.6 * u, .85 * u, 0, Math.PI * 2);
-      glow.push([hx - 3.15 * u, hy - 2.6 * u, .9 * u], [hx, hy - 1.2 * u, 1.9 * u, 'halo']);
-      break;
-    case 'warlock': // 羊角兜帽 + 漂浮的法球
-      gear.moveTo(hx - 1.3 * u, hy + 1.4 * u); gear.quadraticCurveTo(hx - 1.5 * u, hy - 1.4 * u, hx, hy - 1.5 * u); gear.quadraticCurveTo(hx + 1.5 * u, hy - 1.4 * u, hx + 1.3 * u, hy + 1.4 * u); gear.closePath();
-      for (const sx of [-1, 1]) { gear.moveTo(hx + sx * .9 * u, hy - 1 * u); gear.bezierCurveTo(hx + sx * 2.6 * u, hy - 2.4 * u, hx + sx * 2.8 * u, hy - .2 * u, hx + sx * 1.9 * u, hy + .2 * u); gear.quadraticCurveTo(hx + sx * 2.2 * u, hy - 1.2 * u, hx + sx * 1.1 * u, hy - .6 * u); gear.closePath(); }
-      glow.push([hx - 3.2 * u, hy + 2.6 * u, .85 * u]);
-      eyes(.05, 1.2);
-      break;
-  }
+  if (sub && SHAPES['a_' + sub]) gear.addPath(shapeOf('a_' + sub), at);
+  for (const id of look.s) gear.addPath(shapeOf(id), at);
+  const glow = [...(ACCESSORY_GLOW[sub] || []), ...look.glow].map(([x, y, r, kind]) => [hx + x * u, hy + y * u, r * u, kind]);
   return { body, gear, glow };
 }
 
 function drawHero(g, card, w, h, R, col) {
-  const u = h * (.13 + R.fn() * .012);
-  const hx = w * (.5 + (R.fn() - .5) * .08), hy = h * .44;
-  const tilt = (R.fn() - .5) * .12;
-  const { body, gear, glow } = heroShape(card.classes[0], hx, hy, u, h * 1.2, R);
+  // 方图（棋子、小头像）里人画小一点，头饰和武器才放得下
+  const square = w < h * 1.3, u = h * (square ? .108 : .124) * (1 + R.fn() * .06);
+  const hx = w * (.5 + (square ? 0 : (R.fn() - .5) * .08)), hy = h * (square ? .46 : .46);
+  const tilt = (R.fn() - .5) * .1;
+  const { body, gear, glow } = heroShape(card, hx, hy, u, h * 1.2);
   g.save();
   g.translate(hx, h); g.rotate(tilt); g.translate(-hx, -h);
 
   // 背光
   g.globalCompositeOperation = 'lighter';
   const bl = g.createRadialGradient(hx, hy, 0, hx, hy, u * 5);
-  bl.addColorStop(0, hexA(col, .5)); bl.addColorStop(.4, hexA(col, .16)); bl.addColorStop(1, hexA(col, 0));
+  bl.addColorStop(0, hexA(col, .62)); bl.addColorStop(.45, hexA(col, .24)); bl.addColorStop(1, hexA(col, 0));
   g.fillStyle = bl; g.fillRect(0, 0, w, h);
-  for (const [x, y, r, kind] of glow) if (kind === 'halo') {
-    g.strokeStyle = hexA('#fff1c4', .7); g.lineWidth = u * .18; g.beginPath(); g.ellipse(x, y, r, r * .32, 0, 0, Math.PI * 2); g.stroke();
+  for (const [x, y, r, kind] of glow) {
+    if (kind === 'halo') { g.strokeStyle = hexA('#fff1c4', .7); g.lineWidth = u * .18; g.beginPath(); g.ellipse(x, y, r, r * .32, 0, 0, Math.PI * 2); g.stroke(); }
+    else if (kind === 'ring') {   // 副职业法师：脑后的法阵
+      g.strokeStyle = hexA(mix(col, '#ffffff', .4), .6); g.lineWidth = u * .1;
+      for (const k of [1, .84]) { g.beginPath(); g.arc(x, y, r * k, 0, Math.PI * 2); g.stroke(); }
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .3; g.beginPath(); g.moveTo(x + Math.cos(a) * r * .84, y + Math.sin(a) * r * .84); g.lineTo(x + Math.cos(a) * r * 1.16, y + Math.sin(a) * r * 1.16); g.stroke(); }
+    }
   }
   g.globalCompositeOperation = 'source-over';
 
   // 轮廓光：先画一层发光的阵营色，再把深色剪影往下错开一点盖上去
+  const edge = u * (square ? .13 : .08);
   g.save();
   g.shadowColor = col; g.shadowBlur = u * .9;
-  g.fillStyle = mix(col, '#ffffff', .35);
+  g.fillStyle = mix(col, '#ffffff', .4);
   g.fill(body); g.fill(gear);
   g.restore();
   g.save();
-  g.translate(0, u * .07);
+  g.translate(0, edge);
   const dark = g.createLinearGradient(0, hy - u * 3, 0, h);
   dark.addColorStop(0, '#120f19'); dark.addColorStop(1, '#050408');
   g.fillStyle = dark; g.fill(body); g.fill(gear);
-  // 品质：A 卡细金边、S 卡粗金边 + 冠
-  if (card.tier !== 'B') {
-    g.strokeStyle = hexA(TIER_METAL[card.tier][1], card.tier === 'S' ? .9 : .45); g.lineWidth = u * (card.tier === 'S' ? .09 : .05);
-    g.stroke(gear);
-  }
+  // 头饰和武器描一道细边，从身体上分出来。A 卡银边、S 卡金边
+  g.strokeStyle = card.tier === 'B' ? hexA(mix(col, '#ffffff', .25), .5) : hexA(TIER_METAL[card.tier][card.tier === 'S' ? 1 : 0], card.tier === 'S' ? .95 : .7);
+  g.lineWidth = u * (card.tier === 'S' ? .1 : .075); g.lineJoin = 'round';
+  g.stroke(gear);
   g.restore();
   if (card.tier === 'S') {
     g.save(); g.shadowColor = '#ffd27a'; g.shadowBlur = u * .6;
-    drawIcon(g, 'crown', hx, hy - u * (card.classes[0] === 'priest' ? 3.3 : 2.2), u * 1.4, { fill: metalFill(g, 'S', hy - u * 3, hy - u * 1.4) });
+    drawIcon(g, 'crown', hx, hy - u * 2.75, u * 1.3, { fill: metalFill(g, 'S', hy - u * 3.4, hy - u * 2.1) });
     g.restore();
   }
 
   // 发光点：眼睛、法球、日轮
   g.globalCompositeOperation = 'lighter';
   for (const [x, y, r, kind] of glow) {
-    if (kind === 'halo') continue;
+    if (kind) continue;
     const s = r * 4.2;
     g.drawImage(glowSprite(col, 64), x - s / 2, y - s / 2, s, s);
     g.fillStyle = mix(col, '#ffffff', .6); g.beginPath(); g.arc(x, y, r * .45, 0, Math.PI * 2); g.fill();
@@ -470,6 +552,13 @@ function drawHero(g, card, w, h, R, col) {
   fog.addColorStop(0, hexA(col, 0)); fog.addColorStop(1, hexA(mix(col, '#000000', .5), .55));
   g.fillStyle = fog; g.fillRect(0, h * .72, w, h * .28);
 }
+// 同阵营的牌色调略有深浅冷暖，免得一排全是一个颜色
+function artTone(card) {
+  const col = cardColor(card);
+  if (card.monster) return col;
+  const k = hashStr(card.id + 'tone') % 5;
+  return [col, mix(col, '#ffffff', .2), mix(col, '#ff5a6a', .13), mix(col, '#4a7dff', .15), mix(col, '#ffcf6a', .14)][k];
+}
 
 const _art = {};
 // 卡牌插画。w×h 是像素尺寸；同一张卡同一尺寸只画一次
@@ -478,7 +567,7 @@ function cardArt(card, w, h) {
   if (_art[key]) return _art[key];
   const c = makeCanvas(w, h), g = c.getContext('2d');
   const R = makeRand(mulberry32(hashStr(card.id)));
-  const col = cardColor(card);
+  const col = artTone(card);
 
   // 底色
   const bg = g.createLinearGradient(0, 0, 0, h);

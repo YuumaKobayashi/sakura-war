@@ -15,8 +15,8 @@ function globalRC(side, r, c) {
   return side === 0 ? { R: CONFIG.rowsPerSide + r, c } : { R: CONFIG.rowsPerSide - 1 - r, c: CONFIG.boardCols - 1 - c };
 }
 
-// 同名牌只算一次
-function computeTraits(boardUnits) {
+// 同名牌只算一次。extra：御签给的额外人数，如 { fire: 1 }，场上至少有 1 个该阵营的棋子才算
+function computeTraits(boardUnits, extra = null) {
   const counts = {};
   const seen = new Set();
   for (const u of boardUnits) {
@@ -24,6 +24,7 @@ function computeTraits(boardUnits) {
     seen.add(u.card.id);
     for (const t of [u.card.faction, ...u.card.classes]) counts[t] = (counts[t] || 0) + 1;
   }
+  if (extra) for (const id in extra) if (counts[id]) counts[id] += extra[id];
   return Object.entries(counts).map(([id, count]) => {
     const trait = TRAITS[id];
     let lvl = -1;
@@ -32,7 +33,7 @@ function computeTraits(boardUnits) {
   }).sort((a, b) => (b.lvl - a.lvl) || (b.count - a.count));
 }
 
-function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function dist(a, b) { const dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
 
 // 一个上场单位的全部战斗状态。buff：羁绊和装备加成之和；tx：成员身上的羁绊特效
 function makeFighter(c, star, side, x, y, buff = {}, tx = {}, items = []) {
@@ -70,9 +71,37 @@ function makeFighter(c, star, side, x, y, buff = {}, tx = {}, items = []) {
   };
 }
 
-// 返回 { units, team }；team 是属于整支队伍的羁绊特效（流星、复苏）
-function buildSide(boardUnits, side) {
-  const active = computeTraits(boardUnits).filter(t => t.lvl >= 0);
+// ---------------- 站位天赋 ----------------
+// 准备阶段的提示和开战时的加成都用它。返回 Map：棋子 → { on 天赋是否生效, buff 开战时得到的加成, by 谁给的 }
+// at：函数，给出棋子站在哪里；不传就用它现在的位置（拖动时预览用）
+// 自己半场的两格是不是紧挨着
+function hexNear(a, b) {
+  const dr = a.r - b.r;
+  if (dr === 0) return Math.abs(a.c - b.c) === 1;
+  return (dr === 1 || dr === -1) && Math.abs(a.c + (a.r % 2) / 2 - b.c - (b.r % 2) / 2) < .6;
+}
+function stanceMap(boardUnits, at = null) {
+  const list = boardUnits.filter(u => !u.card.monster).map(u => ({ u, pos: at ? at(u) : u.pos, cls: u.card.classes[0], v: stanceValue(u.card, u.star) }));
+  const out = new Map(list.map(a => [a.u, { on: false, buff: {}, by: [] }]));
+  const best = (a, key, v, src) => { const o = out.get(a.u); o.buff[key] = Math.max(o.buff[key] || 0, v); if (!o.by.includes(src.u)) o.by.push(src.u); };
+  for (const a of list) {
+    const o = out.get(a.u), near = list.filter(b => b !== a && hexNear(a.pos, b.pos));
+    if (a.cls === 'guard') { o.on = near.length > 0; for (const b of near) best(b, 'shield', a.v, a); }
+    else if (a.cls === 'priest') { o.on = near.length > 0; for (const b of near) best(b, 'manaStart', a.v, a); }
+    else if (a.cls === 'brawler') { if ((o.on = a.pos.r === 0)) o.buff.hpPct = a.v; }
+    else if (a.cls === 'knight') { if ((o.on = a.pos.c === 0 || a.pos.c === CONFIG.boardCols - 1)) o.buff.atkPct = a.v; }
+    else if (a.cls === 'marksman') { if ((o.on = !near.length)) o.buff.asPct = a.v; }
+    else o.on = a.cls !== 'mage' || near.some(b => b.cls === 'mage');
+  }
+  // 共鸣和祝祷都加初始法力，两样一起算
+  for (const a of list) if (a.cls === 'mage' && out.get(a.u).on) { const b = out.get(a.u).buff; b.manaStart = (b.manaStart || 0) + a.v; }
+  return out;
+}
+
+// p：玩家或野怪方。返回 { units, team }；team 是属于整支队伍的特效（流星、复苏、樱吹雪）
+function buildSide(p, side) {
+  const boardUnits = p.boardUnits(), slips = p.slips || [];
+  const active = computeTraits(boardUnits, p.emblems).filter(t => t.lvl >= 0), stance = stanceMap(boardUnits);
   const team = {};
   for (const t of active) if (t.lvl >= 1 && t.trait.special.team) team[t.trait.special.key] = specialAt(t.trait, t.lvl);
   const units = boardUnits.map(u => {
@@ -86,28 +115,40 @@ function buildSide(boardUnits, side) {
     }
     const items = u.items || [];
     for (const id of items) for (const [k, v] of Object.entries(ITEMS[id].buffs)) buff[k] = (buff[k] || 0) + v;
+    const add = b => { for (const [k, v] of Object.entries(b)) buff[k] = (buff[k] || 0) + v; };
+    if (stance.has(u)) add(stance.get(u).buff);
+    for (const key of slips) { const s = slipOf(key); if (s.buff) add(s.buff(u, p)); }
     const g = globalRC(side, u.pos.r, u.pos.c), w = hexWorld(g.R, g.c);
     return makeFighter(c, u.star, side, w.x, w.y, buff, tx, items);
   });
+  for (const key of slips) { const s = slipOf(key); if (s.team) s.team(team, p); }
   return { units, team };
 }
 
-const METEOR_EVERY = 6, TIDE_EVERY = 4;
+const METEOR_EVERY = 6, TIDE_EVERY = 4, PETAL_EVERY = 5;
+// 奔袭和咒印挑目标的办法，准备阶段的预览也用。u 和 foes 里的元素都要有 x、y
+function farthestFrom(u, foes) { return foes.reduce((a, b) => (dist(u, b) > dist(u, a) + 1e-6 ? b : a)); }
+function facing(u, foes) { return foes.reduce((a, b) => { const da = Math.abs(a.x - u.x), db = Math.abs(b.x - u.x); return db < da - .1 || (db < da + .1 && dist(u, b) < dist(u, a)) ? b : a; }); }
 
 class Battle {
   constructor(pA, pB, opts = {}) {
     this.players = [pA, pB];
     this.visual = !!opts.visual;
-    const A = buildSide(pA.boardUnits(), 0), B = buildSide(pB.boardUnits(), 1);
+    const A = buildSide(pA, 0), B = buildSide(pB, 1);
     this.units = [...A.units, ...B.units];
     this.team = [A.team, B.team];
-    for (const t of this.team) { if (t.meteor) t.meteor.t = METEOR_EVERY / 2; if (t.revive) t.revive.left = t.revive.n; }
+    for (const t of this.team) { if (t.meteor) t.meteor.t = METEOR_EVERY / 2; if (t.revive) t.revive.left = t.revive.n; if (t.petal) t.petal.t = PETAL_EVERY; }
     this.time = 0; this.over = false; this.winner = null;
     this.effects = []; this.texts = [];
-    // 刺客：开场跳到敌方后排
+    // 奔袭（刺客）：跳到离自己最远的敌人身后。先全部看好目标再一起跳；咒印（术士）：诅咒同一列最近的敌人
+    const jumps = [];
     for (const u of this.units) {
-      if (u.card.classes.includes('assassin')) u.y = u.side === 0 ? 0.5 : WORLD_H - 0.5;
+      const cls = u.card.classes[0], foes = this.units.filter(e => e.side !== u.side);
+      if (!foes.length) continue;
+      if (cls === 'assassin') jumps.push([u, farthestFrom(u, foes)]);
+      else if (cls === 'warlock') { const t = facing(u, foes); t.shred = Math.max(t.shred, STANCES.warlock.v); t.shredT = 6; }
     }
+    for (const [u, t] of jumps) { this.landNear(u, t, true); u.target = t; }
     this.checkEnd();
   }
 
@@ -115,12 +156,17 @@ class Battle {
 
   runInstant() { while (!this.over) this.step(1 / 20); }
 
+  // 加时：伤害倍率随时间上涨，正常时间是 1
+  get heat() { return this.time > CONFIG.overtime ? 1 + (this.time - CONFIG.overtime) * CONFIG.overtimeRamp : 1; }
+
   step(dt) {
     if (this.over) return;
     this.time += dt;
     for (const side of [0, 1]) {
       const m = this.team[side].meteor;
       if (m && (m.t -= dt) <= 0) { m.t += METEOR_EVERY; this.dropMeteor(side, m.k); }
+      const p = this.team[side].petal;
+      if (p && (p.t -= dt) <= 0) { p.t += PETAL_EVERY; this.petalStorm(side, p.dmg); }
     }
     for (const u of this.units) if (!u.dead) this.updateUnit(u, dt);
     this.separate();
@@ -203,8 +249,9 @@ class Battle {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
-        let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        if (d >= minD) continue;
+        let dx = b.x - a.x, dy = b.y - a.y, d = dx * dx + dy * dy;
+        if (d >= minD * minD) continue;
+        d = Math.sqrt(d);
         if (d < 1e-4) { dx = Rand.fn() - 0.5; dy = Rand.fn() - 0.5; d = Math.hypot(dx, dy); }
         const push = (minD - d) / 2;
         a.x -= dx / d * push; a.y -= dy / d * push;
@@ -275,9 +322,10 @@ class Battle {
   // o.proc：特效造成的伤害，不再触发点燃、斩杀、援护；o.light：分裂箭、溅射、闪电，不触发援护；o.dot：灼烧，不回法力
   damage(src, t, amount, type, crit = false, o = {}) {
     if (t.dead) return 0;
+    if (this.time > CONFIG.overtime && !o.heated) amount *= this.heat;   // heated：援护转走的那一份已经乘过了
     if (!o.proc && !o.light) {
       const g = this.protector(t);
-      if (g) { this.damage(src, g, amount * g.tx.protect.k * 0.5, type, false, { proc: true }); amount *= 1 - g.tx.protect.k; }
+      if (g) { this.damage(src, g, amount * g.tx.protect.k * 0.5, type, false, { proc: true, heated: true }); amount *= 1 - g.tx.protect.k; }
     }
     const res = type === 'true' ? 0 : (type === 'phys' ? t.armor : t.mr) - t.shred;
     const total = amount * 100 / (100 + Math.max(0, res));
@@ -363,8 +411,16 @@ class Battle {
     for (const e of this.enemiesNear(me, c, 1.5)) this.damage(me, e, dmg, 'magic', false, { proc: true });
   }
 
+  // 樱吹雪（御签）：花瓣扫过全场，所有敌人受到魔法伤害
+  petalStorm(side, dmg) {
+    const me = this.alive(side)[0]; if (!me) return;
+    if (this.visual) this.fx({ type: 'wave', x: me.x, y: me.y, dir: side === 0 ? -1 : 1, color: '#ff9ec4', sfx: 'whirl', shake: 2, petals: true, t: 0.9 });
+    for (const e of this.enemiesNear(me, me, 99)) this.damage(null, e, dmg, 'magic', false, { proc: true });
+  }
+
   heal(t, amount, show = true) {
     if (t.dead || amount <= 0) return;
+    if (this.time > CONFIG.overtime) amount *= 0.5;
     if (t.burnT > 0) amount *= 0.5;
     const real = Math.min(amount, t.maxHp - t.hp);
     t.healed += real;
@@ -403,7 +459,7 @@ class Battle {
     const s = SKILLS[u.card.skill];
     if (u.tx.echo && !echo && Rand.fn() < u.tx.echo.p) u.echoT = 0.35;
     if (u.tx.surge) for (const a of this.units) if (!a.dead && a.side === u.side && a.tx.surge) a.spellPct += a.tx.surge.sp;
-    const v = skillValue(u.card, u.star, u.spellPct);
+    const v = skillValue(u.card, u.star, u.spellPct), sv = this.time > CONFIG.overtime ? v / 2 : v;   // sv：护盾数值，加时里减半
     const t = u.target && !u.target.dead ? u.target : this.nearestEnemy(u);
     if (this.visual) {
       this.texts.push({ x: u.x, y: u.y - 0.55, t: 0.9, text: s.name, color: '#ffd34d', big: true });
@@ -429,7 +485,7 @@ class Battle {
         break;
       }
       case 'shield':
-        u.tempShield += v; u.tempShieldT = s.dur;
+        u.tempShield += sv; u.tempShieldT = s.dur;
         if (this.visual) this.fx({ type: 'ring', x: u.x, y: u.y, r: 0.55, color: '#ffffff', t: 0.5 });
         if (s.nova) {
           for (const e of this.enemiesNear(u, u, s.nova.r)) this.riders(u, e, { stunT: s.nova.stun });
@@ -452,7 +508,7 @@ class Battle {
       case 'taunt': {
         const hit = this.enemiesNear(u, u, s.radius);
         for (const e of hit) { e.tauntBy = u; e.tauntT = s.dur; e.target = u; if (s.pull) this.landNear(e, u, false); }
-        u.tempShield += v; u.tempShieldT = s.dur;
+        u.tempShield += sv; u.tempShieldT = s.dur;
         if (this.visual) this.fx({ type: 'taunt', x: u.x, y: u.y, r: s.radius, links: hit.map(e => [e.x, e.y]), t: 0.7 });
         break;
       }
@@ -577,13 +633,13 @@ class Battle {
         if (this.visual) this.fx({ type: 'nova', x: u.x, y: u.y, r: s.radius, color: '#a8e4ff', sfx: 'curse', shake: 4, t: 0.6 });
         break;
       case 'overload':
-        u.tempShield += v; u.tempShieldT = s.dur;
+        u.tempShield += sv; u.tempShieldT = s.dur;
         u.asBuff = s.as; u.asBuffT = s.dur; u.over = { r: s.radius, k: s.splash }; u.overT = s.dur;
         if (this.visual) this.fx({ type: 'nova', x: u.x, y: u.y, r: 0.9, color: '#ffb35c', sfx: 'forge', t: 0.5 });
         break;
       case 'bloom':
         for (const a of this.alive(u.side)) {
-          this.heal(a, v); a.tempShield = Math.max(a.tempShield, v * s.shieldK); a.tempShieldT = Math.max(a.tempShieldT, s.dur);
+          this.heal(a, v); a.tempShield = Math.max(a.tempShield, sv * s.shieldK); a.tempShieldT = Math.max(a.tempShieldT, s.dur);
           if (this.visual) this.fx({ type: 'ring', x: a.x, y: a.y, r: 0.6, color: '#6ee07a', t: 0.6 });
         }
         break;

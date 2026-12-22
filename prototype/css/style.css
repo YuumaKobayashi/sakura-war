@@ -94,6 +94,8 @@ button { font: inherit; color: inherit; }
 .sec + .sec .panel-title { border-top: 2px solid var(--ink); }
 .panel-foot { flex: none; margin: 0 -12px -12px; padding: 9px 12px 13px; border-top: 2px solid var(--ink); box-shadow: inset 0 1px 0 rgba(233, 194, 122, .14); }
 .mains-line { display: flex; align-items: center; gap: 10px; font: 900 12.5px var(--serif); color: var(--parch-2); text-shadow: var(--ol); }
+#my-slips { display: flex; flex-wrap: wrap; gap: 6px; } #slips-line { margin-top: 9px; }
+.sl-chip { padding: 3px 7px; border-radius: 5px; cursor: help; font: 900 12px/1.3 var(--serif); color: var(--sc); background: rgba(0, 0, 0, .4); box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1px color-mix(in srgb, var(--sc), transparent 55%); }
 .foot-btns { display: flex; gap: 10px; margin-top: 10px; } .foot-btns .btn-ghost { margin: 0; height: 32px; letter-spacing: 1px; }
 .empty-hint { color: var(--mute); font-size: 12.5px; padding: 4px 2px 8px; text-align: center; font-family: var(--serif); }
 
@@ -212,8 +214,8 @@ button { font: inherit; color: inherit; }
 .phase-bar.battle i { background: linear-gradient(180deg, #ffb0a0, #e2463a 50%, #8e1a1a); box-shadow: 0 0 8px var(--enemy); }
 .phase-bar.urgent i { animation: urgent .6s infinite alternate; }
 @keyframes urgent { to { filter: brightness(1.6) hue-rotate(-30deg); } }
-.next-tag { font: 900 12px/1 var(--serif); color: var(--parch-2); letter-spacing: 1px; white-space: nowrap; text-shadow: var(--ol); }
-.next-tag.now { color: #ffb08a; }
+.next-tag { font: 900 12px/1.45 var(--serif); color: var(--parch-2); letter-spacing: 1px; white-space: nowrap; text-shadow: var(--ol); }
+.next-tag:empty { display: none; } .next-tag b { color: #ffb08a; font-size: 13px; }
 
 .top-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 /* 生命：一颗大红心，数字压在旁边 */
@@ -249,6 +251,7 @@ button { font: inherit; color: inherit; }
 .pl.me { background: linear-gradient(90deg, rgba(70, 214, 200, .18), rgba(70, 214, 200, .03)); box-shadow: inset 3px 0 0 var(--ally); }
 .pl.vs { background: linear-gradient(90deg, rgba(255, 77, 94, .22), rgba(255, 77, 94, .03)); box-shadow: inset 3px 0 0 var(--enemy); }
 .pl.vs .nm::after { content: ' · 对手'; color: #ff8a95; font-size: 11px; }
+.pl.can { cursor: pointer; } .pl.peek { background: rgba(243, 197, 92, .14); box-shadow: inset 3px 0 0 var(--goldm); }
 .pl.low .hp { color: #ff8a95; }
 .pl.dead { opacity: .38; filter: grayscale(1); }
 .pl.dead .nm { text-decoration: line-through; }
@@ -364,6 +367,7 @@ button { font: inherit; color: inherit; }
 .interest i.on { filter: drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 0 3px rgba(255, 70, 100, .55)); }
 .interest i.on path:first-child { fill: #f0405f; }
 .interest i.on path:last-child { stroke: #9cc46a; }
+.interest.many i { font-size: 12px; margin-right: -2px; } .interest.many { gap: 0; }
 .interest small { margin-left: 5px; font: 700 11.5px var(--serif); color: var(--parch); text-shadow: var(--ol); }
 .dock-row { display: flex; gap: 10px; position: relative; } .dock-row .key-hint { right: 48px; top: -9px; }
 .dock-row .btn-metal { flex: 1; }
@@ -487,6 +491,13 @@ button { font: inherit; color: inherit; }
 .tip-skill b { font: 900 14px var(--serif); color: var(--gold-hi); text-shadow: var(--ol); }
 .tip-skill span { margin-left: 8px; font: 700 11.5px var(--serif); color: #8fc8ff; }
 .tip-skill p { margin: 4px 0 0; color: var(--parch); line-height: 1.55; }
+.tip-stance { color: var(--mute); }
+.tip-stance b { display: inline-flex; align-items: center; gap: 5px; font: 900 14px var(--serif); color: var(--parch); text-shadow: var(--ol); }
+.tip-stance em { margin-left: 8px; padding: 1px 6px; font: 900 11px var(--serif); font-style: normal; color: var(--parch); background: #3a4052; border-radius: 4px; }
+.tip-stance span { margin-left: 8px; font: 700 11.5px var(--serif); } .tip-stance p { margin: 4px 0 0; line-height: 1.55; color: var(--parch); }
+.tip-stance.on b { color: var(--gold-hi); } .tip-stance.on span { color: #8fe6a8; } .tip-stance.off span { color: #ff9aa4; }
+.tip-slip h4 { display: flex; align-items: center; gap: 8px; font: 900 16px/1.3 var(--serif); color: var(--sc); text-shadow: var(--ol); } .tip-slip h4 em { font: 900 11.5px var(--serif); font-style: normal; color: var(--parch-2); } .tip-slip p { margin: 4px 0 0; line-height: 1.55; color: var(--parch); }
+.tip-player .hint { color: #a9dcff; margin-top: 12px; }
 .tip-extra { color: #a9dcff; font-size: 12.5px; }
 .tip-trait h4, .tip-item h4, .tip-player h4 { display: flex; align-items: center; gap: 8px; font: 900 16px/1.3 var(--serif); letter-spacing: 2px; margin-bottom: 4px; color: #fff; text-shadow: var(--ol); }
 .tip-trait h4 .ic { color: var(--c); font-size: 20px; filter: drop-shadow(0 1px 0 var(--ink)); }
@@ -510,6 +521,9 @@ button { font: inherit; color: inherit; }
 .mini.tier-A { box-shadow: 0 0 0 2.5px var(--silver), 0 0 0 4px var(--ink); }
 .mini.tier-S { box-shadow: 0 0 0 2.5px var(--goldm), 0 0 0 4px var(--ink), 0 0 10px rgba(243, 197, 92, .6); }
 .mini em { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); font-size: 10px; font-style: normal; color: var(--goldm); white-space: nowrap; text-shadow: var(--ol); }
+
+/* 鼠标指着棋子时，商店里同名的牌亮起来 */
+.card.same .card-frame { box-shadow: 0 0 0 2px var(--ink), 0 5px 0 var(--ink), 0 0 0 4px #ffe08a, 0 0 26px rgba(255, 210, 110, .75); }
 
 /* ---------------- 提示消息：一条缎带 ----------------
  * 位置跟着画面走：准备阶段贴在顶栏下面，战斗时让开对阵条，有面板开着时放到屏幕底部 */
@@ -561,6 +575,7 @@ body.battle-mode #toast { top: 158px; } body.has-layer #toast { top: auto; botto
 .modal-foot .btn-ghost { width: 150px; margin: 0; }
 
 .pool-line { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 0 14px; }
+.pool-line .diff-lbl { margin-left: 26px; }
 .pool-line .lbl { font: 900 13px var(--serif); color: var(--parch-2); letter-spacing: 2px; }
 .tier-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 14px; border-radius: 8px; border: 2px solid transparent;
   background: linear-gradient(180deg, #232733, #12141b) padding-box, var(--m-bronze) border-box; box-shadow: 0 0 0 1.5px var(--ink); font: 700 12.5px var(--serif); }
@@ -647,6 +662,33 @@ body.battle-mode #toast { top: 158px; } body.has-layer #toast { top: auto; botto
 .fb b { font: 900 12px/1.2 var(--serif); text-align: center; text-shadow: var(--ol); }
 .fb em { font-style: normal; color: var(--goldm); font-size: 11px; }
 .fb-items { display: flex; gap: 3px; }
+
+/* ---------------- 御签 ---------------- */
+#slips {
+  position: absolute; left: 254px; right: 278px; top: calc(50% - 72px); z-index: 2; transform: translateY(-50%); max-width: 720px; margin: 0 auto; padding: 0 18px 16px;
+  border: 4px solid transparent; border-radius: 14px;
+  background: var(--plate) padding-box, var(--tex-stone) padding-box, var(--m-brass) border-box; background-blend-mode: normal, overlay, normal;
+  box-shadow: 0 0 0 2px var(--ink), 0 6px 0 var(--ink), 0 30px 80px rgba(0, 0, 0, .8); animation: crIn .3s cubic-bezier(.2, 1.3, .5, 1);
+}
+#slips .cr-head { margin: 0 -18px 16px; } #slips .cr-head p { margin-bottom: 0; } #slips .cr-head p b { color: var(--sc); }
+#slips.fold { left: 0; right: 0; top: 84px; width: max-content; padding: 0; transform: none; border: 0; background: none; box-shadow: none; animation: none; }
+.sl-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+/* 一支签：上下两头收窄的木牌，颜色看是小吉、中吉还是大吉 */
+.sl-card {
+  position: relative; display: flex; flex-direction: column; align-items: center; min-height: 206px; padding: 13px 14px 14px; cursor: pointer; text-align: center; color: var(--parch);
+  border: 3px solid transparent; border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 26%, color-mix(in srgb, var(--sc), transparent 74%), transparent 62%) padding-box, linear-gradient(180deg, #34281b, #17110b) padding-box, linear-gradient(180deg, color-mix(in srgb, var(--sc), white 40%), var(--sc) 46%, color-mix(in srgb, var(--sc), black 62%) 50%, color-mix(in srgb, var(--sc), black 25%)) border-box;
+  box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink); transition: transform .16s cubic-bezier(.3, 1.5, .5, 1), box-shadow .15s; animation: slIn .34s cubic-bezier(.2, 1.3, .5, 1) calc(var(--i) * 70ms) backwards;
+}
+@keyframes slIn { from { opacity: 0; transform: translateY(26px); } }
+.sl-card:hover, .sl-card:focus-visible { transform: translateY(-6px); outline: none; box-shadow: 0 0 0 2px var(--ink), 0 8px 0 var(--ink), 0 0 28px color-mix(in srgb, var(--sc), transparent 45%); }
+.sl-card:active { transform: translateY(1px); }
+.sl-card small { font: 900 12px/1 var(--serif); letter-spacing: 4px; text-indent: 4px; color: var(--sc); text-shadow: var(--ol); }
+.sl-card i { margin: 10px 0 8px; font-size: 42px; line-height: 0; color: var(--sc); filter: drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 0 10px color-mix(in srgb, var(--sc), transparent 40%)); }
+.sl-card b { font: 900 20px/1.2 var(--serif); letter-spacing: 3px; text-indent: 3px; color: #fff; text-shadow: var(--ol); }
+.sl-card p { margin: 8px 0 0; font: 600 13.5px/1.6 var(--serif); }
+.sl-foot { display: flex; justify-content: center; gap: 14px; margin-top: 16px; } .sl-foot button { width: 172px; height: 36px; margin: 0; justify-content: center; }
+.recap-slips { margin-top: 8px !important; } .recap-slips > span { --in: color-mix(in srgb, var(--sc), transparent 40%); box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1px var(--in); } .recap-slips .ic { color: var(--sc); } .recap-slips b { color: var(--sc); font: 900 13px var(--serif); }
 
 /* ---------------- 选秀 ---------------- */
 /* 不占网格，不会把底栏挤走；商店在选秀时收起，竖直方向整个留给它 */
@@ -741,6 +783,11 @@ body.battle-mode #battle-hud { transform: translate(-50%, 0); opacity: 1; transi
 .bh-mid span { font: 700 26px/1 var(--display); color: #fff1cc; text-shadow: var(--ol2); letter-spacing: 1px; }
 .bh-mid small { font: 900 11px/1.6 var(--serif); color: var(--parch); text-shadow: var(--ol); }
 
+/* 加时：对阵条中间的圆牌烧红 */
+#battle-hud.hot .bh-mid { background: radial-gradient(circle at 50% 35%, #d8402a, #4a0c06 78%) padding-box, var(--m-blood) border-box; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink), 0 0 36px rgba(255, 70, 40, .85); animation: hotPulse .6s infinite alternate; }
+#battle-hud.hot .bh-mid small { color: #ffe0b0; }
+@keyframes hotPulse { to { filter: brightness(1.25); } }
+
 /* ---------------- 羁绊特效 ---------------- */
 .tip-trait .sp { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(233, 194, 122, .25); color: var(--mute); }
 .tip-trait .sp b { font: 900 14px var(--serif); letter-spacing: 1px; }
@@ -832,6 +879,7 @@ body.battle-mode #battle-hud { transform: translate(-50%, 0); opacity: 1; transi
 .over-xp .xr span { font: 700 12.5px var(--serif); color: var(--parch); } .over-xp small { display: block; margin-top: 5px; color: var(--gold-hi); font: 700 12.5px var(--serif); }
 
 /* ---------------- 小屏 ---------------- */
+@media (max-width: 1420px) { #shop .card-traits { gap: 2px 5px; padding-left: 1px; padding-right: 1px; } }   /* 三个羁绊也排得进一行 */
 @media (max-height: 820px) {
   #app { grid-template-rows: 60px 1fr 186px; }
   .card { height: 150px; } .card-art { flex-basis: 82px; }
@@ -844,6 +892,7 @@ body.battle-mode #battle-hud { transform: translate(-50%, 0); opacity: 1; transi
   .over .st-row { padding: 2px 0; } .over .st-row .mini { width: 34px; height: 34px; } .over-box { padding: 10px 14px; } .over h4 { margin-bottom: 8px; } .over .fb .mini { width: 46px; height: 46px; }
   .over-rank b { font-size: 62px; } .over-top { margin-bottom: 8px; } .fb-title { margin-top: 12px; } .recap-traits { margin-top: 10px; } .over .hp-chart { max-height: 190px; } #modal-box:not(.start) .modal-body { padding: 14px 28px 16px; }
   .tr-chip span { display: none; }   /* 地方小，只留图标和人数，名字看提示框 */
+  #slips { top: calc(50% - 63px); } #slips.fold { top: 74px; } .sl-card { min-height: 178px; padding-top: 11px; } .sl-card i { margin: 7px 0 5px; font-size: 34px; } .sl-foot { margin-top: 12px; } #slips .cr-head { margin-bottom: 13px; } #slips-line { margin-top: 7px; }
   #toast { top: 67px; } #battle-hud { top: 70px; } body.battle-mode #toast { top: 150px; }
 }
 

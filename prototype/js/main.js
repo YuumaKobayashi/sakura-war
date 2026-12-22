@@ -12,10 +12,10 @@
       name: STORE.profile().name,
       onChange() {
         if (me !== game) return;   // 已经换了一局，旧的不再管
-        if (me.phase !== lastPhase) cancelDrag();
+        if (me.phase !== lastPhase) { cancelDrag(); S.peek = null; }
         if (me.phase === 'battle' && lastPhase !== 'battle' && me.humanMatch && !STORE.setting('intro')) me.intro = 0;
         renderUI();
-        renderCarousel();
+        renderCarousel(); renderSlips();
         if (me.lastLoot) { toast(`战利品：${me.lastLoot.join('、')}`, 'good'); SFX.play('loot'); me.lastLoot = null; }
         if (me.phase === 'over' && lastPhase !== 'over') {
           const res = STORE.recordMatch(me.matchRecord());
@@ -32,8 +32,8 @@
   function useGame(g) {
     game = g;
     cancelDrag(); setPaused(false); ui.lastShopKey = '';
-    Object.assign(S, { hoverUnit: null, dropCell: null, itemTarget: null, parts: [], shake: 0, cam: 0, camTarget: 0, bg: null }); S.anim.clear(); S.aura.clear();
-    renderUI(); renderCarousel();
+    Object.assign(S, { hoverUnit: null, dropCell: null, itemTarget: null, parts: [], shake: 0, cam: 0, camTarget: 0, bg: null, peek: null, hiCard: null, hint: null }); S.anim.clear(); S.aura.clear();
+    renderUI(); renderCarousel(); renderSlips();
   }
 
   // 开新局：第一次来先问要不要带着玩，再选偏好阵营。选的时候可以反悔，所以旧的那局到真正开始才丢掉
@@ -41,9 +41,9 @@
     const old = game, live = !['setup', 'over'].includes(old.phase), run = live ? { round: old.round } : STORE.loadRun();
     const pick = () => {
       if (old.phase !== 'setup') useGame(makeGame());
-      showStartModal(mains => {
+      showStartModal((mains, diff) => {
         STORE.clearRun();
-        game.human.mains = mains;
+        game.human.mains = mains; game.difficulty = diff;
         game.log(`偏好阵营：${mains.map(id => TRAITS[id].name).join('、')}`);
         game.beginRound();
         TITLE.hide();

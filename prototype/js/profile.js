@@ -37,7 +37,8 @@ function recapHTML(rec) {
     </div>
     <h4 class="fb-title">最后的阵容</h4>
     <div class="final-board">${rec.board.map(u => `<div class="fb">${mini(u.card)}<b>${u.card.name}</b><em>${starsText(u.card, u.star)}</em>${u.items.length ? `<div class="fb-items">${u.items.map(id => itemGemHTML(id, 'xs')).join('')}</div>` : ''}</div>`).join('') || '<p class="sub">场上没有棋子</p>'}</div>
-    ${rec.traits.length ? `<div class="recap-traits">${rec.traits.map(([id, n, lvl]) => `<span class="l${lvl}">${tgHTML(id)}<em>${n}</em></span>`).join('')}</div>` : ''}`;
+    ${rec.traits.length ? `<div class="recap-traits">${rec.traits.map(([id, n, lvl]) => `<span class="l${lvl}">${tgHTML(id)}<em>${n}</em></span>`).join('')}</div>` : ''}
+    ${rec.slips.length ? `<div class="recap-traits recap-slips">${rec.slips.map(k => { const s = slipOf(k); return `<span style="--sc:${SLIP_TIERS[s.tier].color}">${iconSVG(s.icon)}<b>${s.title}</b>${s.desc}</span>`; }).join('')}</div>` : ''}`;
 }
 
 const PROFILE = (() => {
@@ -73,7 +74,7 @@ const PROFILE = (() => {
       if (detail != null && ms[detail]) {
         const m = ms[detail];
         return `<div class="pf-detail"><button class="btn-ghost" id="pf-back">‹ 返回列表</button>
-          <div class="pf-dhead"><b style="color:${rankColor(m.rank)}">第 ${m.rank} 名</b><span>${when(m.ts)} · ${m.round} 回合 · ${m.level} 级${m.mins ? ` · ${m.mins} 分钟` : ''} · +${m.xp} 经验 · 版本 ${m.ver}</span><span>${mainsHTML(m)}</span></div>
+          <div class="pf-dhead"><b style="color:${rankColor(m.rank)}">第 ${m.rank} 名</b><span>${when(m.ts)}${m.diff ? ` · ${AI_STYLES[m.diff].name}` : ''} · ${m.round} 回合 · ${m.level} 级${m.mins ? ` · ${m.mins} 分钟` : ''} · +${m.xp} 经验 · 版本 ${m.ver}</span><span>${mainsHTML(m)}</span></div>
           <div class="over">${recapHTML(m)}</div></div>`;
       }
       detail = null;
@@ -83,7 +84,7 @@ const PROFILE = (() => {
           <span class="mt"><em>${rankWord(m.rank)}</em><small>${when(m.ts)}</small></span>
           <span class="mn">${mainsHTML(m)}</span>
           <span class="bd">${m.board.slice(0, 9).map(u => `<span class="mini tier-${u.card.tier}" style="background-image:url(${cardArtURL(u.card, 120, 120)})"></span>`).join('')}</span>
-          <span class="rd">${m.round} 回合<small>${m.level} 级</small></span></button>`).join('')}</div>`;
+          <span class="rd">${m.round} 回合<small>${m.diff ? AI_STYLES[m.diff].name + ' · ' : ''}${m.level} 级</small></span></button>`).join('')}</div>`;
     },
     titles() {
       const cur = STORE.profile().title;

@@ -21,6 +21,7 @@ const RULES = (() => {
     return rows;
   })();
   const teamTraits = Object.values(TRAITS).filter(t => t.scope === 'team').map(t => t.name).join('、');
+  const slipRounds = Object.keys(SLIP_ROUNDS).join('、');
   const traitDir = id => describeBuff(TRAITS[id].buffs[0]).replace(/[+\d.%]+/g, '').replace(/，/g, ' · ');
   const SKILL_BRIEF = {
     nuke: '对当前目标造成大量魔法伤害',
@@ -50,14 +51,18 @@ const RULES = (() => {
           <i></i>
           <div><b>准备 ${K.prepTime} 秒</b><span>买牌 · 卖牌 · 升级<br>把棋子摆上棋盘</span></div>
           <i></i>
-          <div><b>战斗 ≤ ${K.battleTimeLimit} 秒</b><span>全自动对战<br>输了扣生命</span></div>
+          <div><b>战斗</b><span>全自动对战<br>输了扣生命</span></div>
         </div>
         <ul class="rb-list">
           <li>第 1–3 回合和之后每 7 回合（9、16、23 …）是<b>野怪回合</b>：大家各自打野怪，赢了掉装备，详见“装备”页。</li>
           <li>第 5 回合和之后每 7 回合（12、19、26 …）是<b>选秀回合</b>：场上摆出一排牌，每张带一个装备部件，<b>血量最少的人先挑</b>。从第 12 回合起会出现传说（S）卡。</li>
-          <li>对手每回合随机配对。人数为奇数时，落单的一方会打另一名玩家的<b>镜像</b>，镜像的输赢不影响它的主人。</li>
+          <li>第 ${slipRounds} 回合<b>求签</b>：三支里挑一支，效果持续整局，详见“御签”页。</li>
+          <li>对手随机配对，尽量不碰到最近刚打过的人。<b>准备阶段，对面半场会显示这回合对手的阵容</b>；点左边的玩家，可以看别人的。人数为奇数时，落单的一方会打另一名玩家的<b>镜像</b>，镜像的输赢不影响它的主人。</li>
           <li>点“开始战斗”或准备时间结束就进入战斗；场上还有空位时，会自动从备战席补上。</li>
-        </ul>`,
+        </ul>
+        <h4>难度</h4>
+        <ul class="rb-list">${Object.values(AI_STYLES).map(a => `<li><b>${a.name}</b>：${a.note}。</li>`).join('')}</ul>
+        <p class="rb-note">AI 拿到的钱、牌和属性在任何难度下都和你一样，难度只改变它们的打法。难度越高，档案经验越多。</p>`,
     },
     {
       key: '卡池', title: '大家共用一个卡池',
@@ -147,6 +152,21 @@ const RULES = (() => {
           <span class="sk"><b>${t.special.name}</b>${specialDesc(t)}<small>属性：${traitDir(t.id)}</small></span></div>`).join('')}</div>`).join('')}`,
     },
     {
+      key: '站位', title: '站对地方，就有加成',
+      html: () => `
+        <p class="rb-lead">每个职业有一种<b>站位天赋</b>，按棋子的<b>第一个职业</b>算。站法对了，战斗开始就生效。</p>
+        <div class="rb-sp">${CLASSES.map(c => `<div class="row"><span class="cls" style="--c:#cfc6d8">${iconSVG(c.id)}${c.name}</span>
+          <span class="sk"><b>${STANCES[c.id].name}</b>${stanceDesc({ classes: [c.id], cost: 1 }, 1)}</span></div>`).join('')}</div>
+        <p>掩护的护盾随守卫的费用和星级提高，上面写的是 1 费 1 星的数值。其余都是固定值。</p>
+        <h4>怎么看</h4>
+        <ul class="rb-list">
+          <li>天赋生效时，棋子左下角有一枚<b>金色的职业徽记</b>。鼠标停在棋子上，提示里会写有没有生效。</li>
+          <li>拖着棋子时，徽记会按松手后的站法实时变化。</li>
+          <li><b style="color:#ff8a95">红色虚线</b>：敌方刺客开场会跳到谁身后。</li>
+          <li>指着自己的刺客或术士，会画出它要冲向谁、诅咒谁。</li>
+        </ul>`,
+    },
+    {
       key: '战斗', title: '战斗与扣血',
       html: () => `
         <ul class="rb-list">
@@ -154,12 +174,12 @@ const RULES = (() => {
           <li>战斗全自动：棋子走向最近的敌人，进入射程就普攻。<b>刺客</b>开场会跳到敌方后排。</li>
           <li><b>法力</b>：每次普攻 +10，挨打也会回一点。法力满了释放技能，然后清零。</li>
           <li>护甲减物理伤害、魔抗减魔法伤害；护盾先挡伤害；暴击造成 1.5 倍伤害。</li>
-          <li>一方全灭即分胜负。<b>${K.battleTimeLimit} 秒还没打完算平局，双方都扣血。</b></li>
+          <li>一方全灭即分胜负。打到 <b>${K.overtime} 秒进入加时</b>：伤害每秒再涨 ${pct(K.overtimeRamp)}，治疗和护盾减半。${K.battleTimeLimit} 秒还没分出胜负才算平局，双方都扣血。</li>
         </ul>
         <h4>输了扣多少血</h4>
-        <div class="rb-formula">扣血 = 2 + ⌊回合数 ÷ 5⌋ + 对方存活棋子之和</div>
+        <div class="rb-formula">扣血 = ${K.baseDamage(0)} + ⌊回合数 ÷ 3⌋ + 对方存活棋子之和</div>
         <p>每个存活的棋子算：<b>星级 + 品质加值</b>（${['B', 'A', 'S'].map(t => `${t} +${TIER_INFO[t].dmg}`).join('，')}）。<br>
-        例：第 12 回合输给对面活着的两个 2 星 B 卡和一个 1 星 A 卡 → 2 + 2 + (2 + 2 + 2) = <b>10</b> 点。</p>
+        例：第 12 回合输给对面活着的两个 2 星 B 卡和一个 1 星 A 卡 → ${K.baseDamage(0)} + ${K.baseDamage(12) - K.baseDamage(0)} + (2 + 2 + 2) = <b>${K.baseDamage(12) + 6}</b> 点。</p>
         <p class="rb-note">技能见下一页。</p>`,
     },
     {
@@ -195,7 +215,7 @@ const RULES = (() => {
         <ul class="rb-list">
           <li>赢了：掉落装备部件，有时还有金币。前三波各 1 个部件，之后每波 2 个。</li>
           <li>输了：按剩下的野怪数扣血（1 + 剩余数量），不掉东西。</li>
-          <li>野怪是黑色的围棋子，不计羁绊、不放技能，后面几波会越来越硬。</li>
+          <li>野怪不计羁绊、不放技能，但后面几波会越来越硬，阵容没成型就可能输。准备阶段能看到这一波怎么站。</li>
         </ul>
         <h4>装备</h4>
         <div class="rb-skills">${COMPONENTS.map(c => `<span><b style="color:${c.color}">${c.name}</b>${describeBuff(c.buffs)}</span>`).join('')}</div>
@@ -204,6 +224,18 @@ const RULES = (() => {
           <li>每个棋子最多 <b>${K.itemSlots} 件</b>。把部件拖到已经带着部件的棋子上，两件会<b>自动合成</b>成装：属性相加，再多一条额外效果。6 种部件共能合出 ${RECIPES.length} 件成装，鼠标悬停在部件上可以看配方。</li>
           <li>装备穿上就取不下来；<b>卖掉棋子时装备会退回装备栏</b>。</li>
         </ul>`,
+    },
+    {
+      key: '御签', title: '三支签，挑一支',
+      html: () => `
+        <p class="rb-lead">第 <b>${slipRounds}</b> 回合各求一次签：从三支里挑一支，<b>效果持续整局</b>。三次分别是小吉、中吉、大吉，越往后越强。</p>
+        <ul class="rb-list">
+          <li>每次可以<b>换一批</b>，只能换一次。挑签时倒计时不走，也可以先收起来看看棋盘。</li>
+          <li>AI 也会求签。鼠标停在玩家上，能看到他求到了什么。</li>
+          <li>自己的签列在右下角“偏好”的下面。</li>
+        </ul>
+        ${[1, 2, 3].map(t => `<h4 style="color:${SLIP_TIERS[t].color}">${SLIP_TIERS[t].name} · 第 ${Object.keys(SLIP_ROUNDS).find(r => SLIP_ROUNDS[r] === t)} 回合</h4><div class="rb-sp">${Object.values(SLIPS).filter(s => s.tier === t).map(s => `<div class="row"><span class="cls" style="--c:${SLIP_TIERS[t].color}">${iconSVG(s.args ? 'flag' : s.icon)}${s.name}</span>
+          <span class="sk">${s.args ? '一个偏好阵营的羁绊人数 +1（场上至少要有 1 个这个阵营的棋子），并得到 6 金' : s.text}</span></div>`).join('')}</div>`).join('')}`,
     },
     {
       key: '操作', title: '怎么操作',
@@ -217,6 +249,7 @@ const RULES = (() => {
           <tr><td>刷新商店</td><td>${kbd('D')} 或点“刷新”</td></tr>
           <tr><td>买经验</td><td>${kbd('F')} 或点“买经验”</td></tr>
           <tr><td>开始战斗</td><td>${kbd('空格')} 或点右上角按钮；战斗中再按一次先跳过开场动画，再按跳过战斗</td></tr>
+          <tr><td>看对手</td><td>对面半场是这回合的对手；点左边的玩家，换成看他的，再点一下换回来</td></tr>
           <tr><td>查看详情</td><td>鼠标悬停在棋子、卡牌、羁绊、装备、对手上</td></tr>
           <tr><td>战斗统计</td><td>右侧“战斗统计”：上一场里每个棋子的输出、承伤、治疗</td></tr>
           <tr><td>暂停</td><td>${kbd('P')} 或顶栏的暂停按钮：时间停住，画面不挡，可以慢慢看牌、摆棋子</td></tr>
@@ -233,7 +266,7 @@ const RULES = (() => {
   function render() {
     const p = PAGES[page], last = page === PAGES.length - 1;
     layer.querySelector('.rb-nav').innerHTML = PAGES.map((q, i) =>
-      `<button class="${i === page ? 'on' : ''}" data-i="${i}"><em>${'一二三四五六七八九十'[i]}</em>${q.key}</button>`).join('');
+      `<button class="${i === page ? 'on' : ''}" data-i="${i}"><em>${'一二三四五六七八九十'[i] || '十' + '一二三四五六七八九'[i - 10]}</em>${q.key}</button>`).join('');
     layer.querySelector('.rb-body').innerHTML = `<h3>${p.title}</h3>${p.html()}`;
     layer.querySelector('.rb-count').textContent = `${page + 1} / ${PAGES.length}`;
     layer.querySelector('.rb-prev').disabled = page === 0;

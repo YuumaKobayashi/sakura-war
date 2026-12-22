@@ -15,7 +15,13 @@ const GUIDE = (() => {
   const around = ([x, y], r, h) => ({ left: x - r, top: y - h, width: r * 2, height: h + r * .5 });   // 画布上的棋子没有元素，自己算一个框
   const tokenBox = u => around(posToScreen(u.pos), tokenR(u.pos.type === 'bench') * 1.3, tokenR(u.pos.type === 'bench') * 2.5);
   const benchBox = () => { const [x0, y] = posToScreen({ type: 'bench', i: 0 }), [x1] = posToScreen({ type: 'bench', i: K.benchSize - 1 }), r = tokenR(true); return { left: x0 - r * 1.5, top: y - r * 2.6, width: x1 - x0 + r * 3, height: r * 3.6 }; };
-  const prep = () => game.phase === 'prep';
+  // 对面半场里，对手的棋子占了哪一片
+  const foeBox = () => {
+    const f = previewFoe(); if (!f || !f.units.length) return null;
+    const p = f.units.map(u => foeToScreen(u.pos)), r = tokenR(), xs = p.map(q => q[0]), ys = p.map(q => q[1]), x = Math.min(...xs) - r * 1.3, y = Math.min(...ys) - r * 2.5;
+    return { left: x, top: y, width: Math.max(...xs) + r * 1.3 - x, height: Math.max(...ys) + r * .7 - y };
+  };
+  const prep = () => game.phase === 'prep' && !game.offer;   // 挑签的时候先不讲别的
   const canAfford = h => h.freeBenchIndex() >= 0 && h.shop.some(c => c && c.cost <= h.gold && game.pool.remaining[c.id] > 0);
   // 备战席上等着上场的棋子，和它该去的格子
   const waiting = h => h.benchUnits()[0];
@@ -59,9 +65,18 @@ const GUIDE = (() => {
     { id: 'xp', title: '升级', side: 'top', dim: true, at: () => box('.dock-left'),
       when: h => prep() && game.round >= 3 && h.level < K.maxLevel,
       text: () => `花 ${K.xpCost} 金买经验。升一级能多上一个棋子，也更容易刷出贵的牌。每回合还会自动涨一点。` },
+    { id: 'slip', title: '求签', side: 'bottom', at: () => box('#slips'),
+      when: () => !!game.offer && !ui.slipFold, done: () => !game.offer,
+      text: () => '三支签挑一支，效果一直到这局结束。拿不准就选跟你的偏好阵营有关的，或者直接给东西的。' },
     { id: 'pvp', title: '轮到真正的对手', side: 'right', dim: true, at: () => box('.sec-players'),
-      when: () => prep() && game.round >= 4,
+      when: () => prep() && game.round >= 4 && !game.pve,
       text: () => '从这回合起打其他玩家。输了扣生命，对面剩的棋子越多扣得越多。扣光出局，最后剩下的是第一名。' },
+    { id: 'scout', title: '先看看对手', side: 'right', at: foeBox, edge: true,
+      when: () => prep() && game.round >= 4 && !game.pve && !!foeBox(),
+      text: () => `对面站着的就是这回合的对手，开打前能照着他调整站位。红色虚线是他的刺客会跳向谁。想看别人，点左边的名字。` },
+    { id: 'stance', title: '站位有加成', side: 'left', at: h => tokenBox(h.boardUnits()[0]),
+      when: h => prep() && game.round >= 5 && h.boardUnits().length > 0,
+      text: h => { const c = h.boardUnits()[0].card; return `每个职业有一种站法会得到加成。比如${c.name}是${TRAITS[c.classes[0]].name}：${stanceDesc(c, h.boardUnits()[0].star)}。生效时左下角会亮起金色徽记。`; } },
     { id: 'pick', title: '选秀', side: 'right', at: () => box('#carousel .cr-cards'),
       when: () => game.phase === 'carousel' && game.carousel && game.carousel.humanTurn, done: () => game.phase !== 'carousel' || !game.carousel.humanTurn,
       text: () => '血最少的人先挑。每张牌带着一个装备部件，点一张，连牌带装备一起拿走。' },
@@ -69,7 +84,7 @@ const GUIDE = (() => {
       when: h => prep() && h.freeBenchIndex() < 0, done: h => h.freeBenchIndex() >= 0, ok: true,
       text: () => '不要的棋子往下拖到商店那里就能卖掉。1 星的卖掉不亏钱。' },
     { id: 'end', title: '就这些了', side: 'bottom', dim: true, at: () => box('#btn-menu'), last: true,
-      when: () => prep() && game.round >= 6,
+      when: () => prep() && game.round >= 6 && seen('stance'),
       text: () => '忘了什么就按 Esc 打开菜单，里面有完整规则和图鉴。祝你好运。' },
   ];
 

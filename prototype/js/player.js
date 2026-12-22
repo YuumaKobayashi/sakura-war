@@ -18,13 +18,19 @@ class Player {
     this.mains = [];
     this.streak = 0;        // >0 连胜，<0 连败
     this.alive = true; this.rank = 0;
+    this.slips = [];        // 求到的御签（slips.js）
+    this.emblems = {};      // 纹章：阵营 id → 额外人数
+    this.interestCap = CONFIG.maxInterest; this.extraSeats = 0; this.freeRolls = 0;   // 签会改的几个数
+    this.recent = [];       // 最近遇到过的对手 id，新的在前。配对时尽量避开
+    this.round = 0;         // 当前回合，樱甲用
   }
 
   boardUnits() { return this.units.filter(u => u.pos.type === 'board'); }
   benchUnits() { return this.units.filter(u => u.pos.type === 'bench'); }
-  boardCap() { return this.level; }
+  boardCap() { return this.level + this.extraSeats; }
   xpNeeded() { return CONFIG.levelXp[this.level] || 0; }
-  traits() { return computeTraits(this.boardUnits()); }
+  traits() { return computeTraits(this.boardUnits(), this.emblems); }
+  healHp(n) { this.hp = Math.min(CONFIG.startHp, this.hp + n); }
 
   addXp(n) {
     if (this.level >= CONFIG.maxLevel) return;
@@ -41,12 +47,13 @@ class Player {
     this.addXp(CONFIG.xpPerBuy);
     return true;
   }
-  refreshCost() { return CONFIG.refreshCost + (this.focus ? CONFIG.focusExtraCost : 0); }
+  refreshCost() { return this.freeRolls > 0 ? 0 : CONFIG.refreshCost + (this.focus ? CONFIG.focusExtraCost : 0); }
   // 回合开始的免费刷新不定向
   refresh(pool, free = false) {
     if (!free) {
       if (this.gold < this.refreshCost()) return false;
       this.gold -= this.refreshCost();
+      if (this.freeRolls > 0) this.freeRolls--;
     }
     this.shop = pool.rollShop(this.level, this.mains, free ? null : this.focus, free ? null : this.chaseIds());
     return true;
@@ -182,12 +189,39 @@ class Player {
 // ---------------- AI ----------------
 // 思路：
 //  1. 选阵：在所有棋子里贪心挑出"棋子强度 + 羁绊加成"最高的一组上场
-//  2. 买牌：优先能升星的、能补羁绊的、偏好阵营的；钱按"存利息 → 到点升级 → 血少了再搜牌"的节奏花
-//  3. 追三星：手里有 B 卡 2 星或凑到 4 张以上，就定向刷新它的阵营
-//  4. 装备：输出装给主力（攻击最高的远程/刺客），防御装给前排坦克
-const AI_LEVEL_CURVE = [[4, 4], [7, 5], [11, 6], [14, 7], [19, 8], [25, 9]];   // [回合, 目标等级]
+//  2. 站位：近战在前、远程在后，再按站位天赋一点点调（守卫贴着人、射手离群、骑士去两翼……）
+//  3. 买牌：优先能升星的、能补羁绊的、偏好阵营的；钱按"存利息 → 到点升级 → 血少了再搜牌"的节奏花
+//  4. 追三星：手里有 B 卡 2 星或凑到 4 张以上，就定向刷新它的阵营
+//  5. 装备：输出装给主力（攻击最高的远程/刺客），防御装给前排坦克
+//
+// 三档难度只差在打法上，资源完全一样，都不作弊：
+//   curve    [回合, 目标等级]
+//   reserve  手里至少留多少金（血少或在追 3 星时另算）
+//   rolls    每回合最多刷新几次
+//   smart    会不会按站位天赋摆棋子
+//   counter  会不会看着你的站位来摆
+//   pickSlip 怎么挑御签
+const bestSlip = (p, keys) => keys.map(k => [aiSlipScore(p, k), k]).sort((a, b) => b[0] - a[0])[0][1];
+const AI_STYLES = {
+  easy: {
+    name: '简单', note: 'AI 舍不得花钱，站位也随便摆，适合熟悉规则',
+    curve: [[3, 4], [6, 5], [10, 6], [14, 7], [18, 8]], smart: false, counter: false,
+    reserve: r => Math.min(50, 10 * Math.floor(r / 2)), rolls: () => 0, pickSlip: (p, keys) => Rand.pick(keys),
+  },
+  normal: {
+    name: '普通', note: 'AI 会存利息、凑羁绊，也懂得怎么站位',
+    curve: [[3, 4], [6, 5], [10, 6], [14, 7], [18, 8], [24, 9]], smart: true, counter: false,
+    reserve: r => (r <= 3 ? 0 : Math.min(30, 10 * Math.floor(r / 3))), rolls: r => (r >= 5 ? 1 : 0), pickSlip: bestSlip,
+  },
+  hard: {   // 模拟里最强的花钱节奏：升级不抢，钱主要用来搜牌
+    name: '困难', note: 'AI 很会花钱，还会照着你的站位来摆',
+    curve: [[4, 4], [7, 5], [11, 6], [15, 7], [20, 8]], smart: true, counter: true,
+    reserve: r => (r <= 4 ? 0 : r <= 11 ? 20 : 10), rolls: r => (r >= 5 ? 5 : 0), pickSlip: bestSlip,
+  },
+};
 const TRAIT_SCORE = [2.5, 6, 11];                                               // 羁绊 2/4/6 档的价值
 const OFF_KEYS = ['atkPct', 'asPct', 'crit', 'spellPct', 'manaHit', 'lifesteal'];
+const isDiver = u => u.card.classes[0] === 'assassin';   // 开场会跳走的
 
 function unitPower(u, p) {
   const base = u.card.cost * STAR_MULT[u.star - 1] * STAR_MULT[u.star - 1];
@@ -199,7 +233,7 @@ function isOffItem(id) { return Object.keys(ITEMS[id].buffs).some(k => OFF_KEYS.
 function teamScore(units, p) {
   let s = 0;
   for (const u of units) s += unitPower(u, p);
-  for (const t of computeTraits(units)) if (t.lvl >= 0) s += TRAIT_SCORE[t.lvl] * (t.trait.scope === 'team' ? 1.4 : 1);
+  for (const t of computeTraits(units, p.emblems)) if (t.lvl >= 0) s += TRAIT_SCORE[t.lvl] * (t.trait.scope === 'team' ? 1.4 : 1);
   return s;
 }
 
@@ -219,15 +253,64 @@ function aiPickBoard(p) {
   return chosen;
 }
 
-function aiArrange(p, pool) {
+// 一种站法好不好：近战靠前靠中间、远程靠后，再加上站位天赋
+function aiPosScore(units) {
+  let s = 0;
+  for (const u of units) {
+    const { r, c } = u.pos, mid = Math.abs(c - 3), cls = u.card.classes[0];
+    if (cls === 'assassin') s += r * .3;
+    else if (u.card.melee) s += (r === 0 ? 3 : r === 1 ? 1.2 : r === 2 ? -1 : -3) - mid * .25;
+    else s += (r === 0 ? -3 : r === 1 ? -1 : r === 2 ? 1.4 : 2) - mid * .1;
+    let near = 0, guard = false, priest = false, mage = false;
+    for (const o of units) if (o !== u && hexNear(u.pos, o.pos)) { near++; const k = o.card.classes[0]; if (k === 'guard') guard = true; else if (k === 'priest') priest = true; else if (k === 'mage') mage = true; }
+    if (guard) s += .7;
+    if (priest) s += .4;
+    if (cls === 'brawler' && r === 0) s += 1.2;
+    else if (cls === 'knight' && mid === 3) s += 1.6;
+    else if (cls === 'marksman' && !near) s += 1.8;
+    else if (cls === 'mage' && mage) s += 1.2;
+  }
+  return s;
+}
+// 从现在的站位出发，随机挪一挪、换一换，变好了就留下
+function aiTunePos(units, tries = 110) {
+  if (!units.length) return;
+  let cur = aiPosScore(units);
+  for (let k = 0; k < tries; k++) {
+    const u = Rand.pick(units), pos = { type: 'board', r: Rand.int(0, CONFIG.rowsPerSide - 1), c: Rand.int(0, CONFIG.boardCols - 1) };
+    const o = units.find(x => x.pos.r === pos.r && x.pos.c === pos.c), old = u.pos;
+    if (o === u) continue;
+    u.pos = pos; if (o) o.pos = old;
+    const s = aiPosScore(units);
+    if (s >= cur) cur = s; else { u.pos = old; if (o) o.pos = pos; }
+  }
+}
+// 照着对手的站位来摆：想几种站法，各试打两场，用赢得最多的那种
+function aiCounter(p, foe, plans = 8, fights = 2) {
+  const units = p.boardUnits();
+  if (!units.length || !foe.boardUnits().length) return;
+  const save = () => units.map(u => u.pos), load = ps => units.forEach((u, i) => { u.pos = ps[i]; });
+  let best = save(), top = -1;
+  for (let k = 0; k < plans; k++) {
+    if (k) { const cells = []; for (let r = 0; r < CONFIG.rowsPerSide; r++) for (let c = 0; c < CONFIG.boardCols; c++) cells.push({ type: 'board', r, c }); Rand.shuffle(cells); units.forEach((u, i) => { u.pos = cells[i]; }); aiTunePos(units, 60 + Rand.int(0, 80)); }
+    let score = 0;
+    for (let n = 0; n < fights; n++) { const b = new Battle(p, foe); b.runInstant(); score += (b.winner === 0 ? 10 : 0) + b.alive(0).length - b.alive(1).length; }
+    if (score > top) { top = score; best = save(); }
+  }
+  load(best);
+}
+
+// tune：买完东西的最后一次才细调站位
+function aiArrange(p, pool, tune = false) {
   const board = aiPickBoard(p);
   const bench = p.units.filter(u => !board.includes(u));
   for (const u of p.units) u.pos = { type: 'none' };
   // 前排：血最厚的近战放中间；后排：远程
-  const melee = board.filter(u => u.card.melee && !u.card.classes.includes('assassin'))
+  const melee = board.filter(u => u.card.melee && !isDiver(u))
     .sort((a, b) => b.card.hp * STAR_MULT[b.star - 1] - a.card.hp * STAR_MULT[a.star - 1]);
   for (const u of melee) u.pos = p.findFreeBoardSlot(true);
   for (const u of board.filter(u => !melee.includes(u))) u.pos = p.findFreeBoardSlot(false);
+  if (tune) aiTunePos(board);
 
   // 备战席：留有对子的、有升星希望的、正在追 3 星的；留 2 个空位，多余的卖掉
   const chase = aiChase(p, pool);
@@ -243,7 +326,7 @@ function aiArrange(p, pool) {
 // 主力：攻击输出最高的远程或刺客；坦克：生命最高的近战
 function aiRoles(p) {
   const board = p.boardUnits();
-  const dps = u => u.card.atk * u.card.as * STAR_MULT[u.star - 1] * (u.card.melee && !u.card.classes.includes('assassin') ? 0.6 : 1);
+  const dps = u => u.card.atk * u.card.as * STAR_MULT[u.star - 1] * (u.card.melee && !isDiver(u) ? 0.6 : 1);
   const carry = board.slice().sort((a, b) => dps(b) - dps(a))[0];
   const tank = board.filter(u => u !== carry && u.card.melee).sort((a, b) => b.card.hp * STAR_MULT[b.star - 1] - a.card.hp * STAR_MULT[a.star - 1])[0];
   return { carry, tank, board };
@@ -288,7 +371,7 @@ function aiFocus(p, pool) {
 function aiCardScore(p, c, round) {
   if (p.wouldMerge(c)) return 100;
   const board = p.boardUnits();
-  const traits = new Map(computeTraits(board).map(t => [t.trait.id, t]));
+  const traits = new Map(computeTraits(board, p.emblems).map(t => [t.trait.id, t]));
   let s = 0;
   const owned = p.units.filter(u => u.card.id === c.id).reduce((n, u) => n + Math.pow(3, u.star - 1), 0);
   if (owned) s += owned < CONFIG.maxStar[c.tier] * 3 ? 6 + owned : -10;   // 有了还能升星
@@ -314,7 +397,7 @@ function aiCarouselScore(p, opt, round) {
   return s;
 }
 
-function aiTurn(p, pool, round) {
+function aiTurn(p, pool, round, style = AI_STYLES.normal) {
   aiArrange(p, pool);
   const chase = aiChase(p, pool), chasing = !!chase;
   // 追星：差得越少越舍得花钱（6 张以上时只留 10 金利息，暂缓升到 8 级）
@@ -322,14 +405,15 @@ function aiTurn(p, pool, round) {
 
   // 1. 升级：按曲线；有钱多时提前
   let targetLv = CONFIG.startLevel;
-  for (const [r, lv] of AI_LEVEL_CURVE) if (round >= r) targetLv = lv;
+  for (const [r, lv] of style.curve) if (round >= r) targetLv = lv;
   if (p.gold >= 50 && round >= 10) targetLv = Math.min(CONFIG.maxLevel, targetLv + 1);
   if (near) targetLv = Math.min(targetLv, Math.max(p.level, 7));
-  while (p.level < targetLv && p.gold >= CONFIG.xpCost + (p.hp > 40 ? 10 : 0)) p.buyXp();
+  while (p.level < targetLv && p.gold >= CONFIG.xpCost + (p.hp > 40 ? Math.min(10, style.reserve(round)) : 0)) p.buyXp();
 
   // 2. 搜牌节奏：血多存利息；血少或在追三星就花钱刷
-  const reserve = p.hp <= 30 ? 0 : near ? 10 : p.hp <= 50 ? 20 : chasing && round >= 8 ? 10 : Math.min(50, 10 * Math.floor(round / 2));
-  const maxRolls = p.hp <= 30 ? 12 : near ? 10 : p.hp <= 50 ? 6 : chasing ? 8 : round >= 4 ? 1 : 0;
+  const base = style.reserve(round);
+  const reserve = p.hp <= 30 ? 0 : near ? Math.min(10, base) : p.hp <= 50 ? Math.min(20, base) : chasing && round >= 8 ? Math.min(10, base) : base;
+  const maxRolls = p.hp <= 30 ? 12 : near ? 10 : p.hp <= 50 ? 6 : chasing ? 8 : style.rolls(round);
   const minScore = round <= 3 ? 0 : 4;
 
   for (let rolls = 0; ; rolls++) {
@@ -345,9 +429,9 @@ function aiTurn(p, pool, round) {
       }
     }
     p.focus = aiFocus(p, pool);
-    if (rolls >= maxRolls || p.gold - p.refreshCost() < reserve) break;
+    if (p.freeRolls <= 0 && (rolls >= maxRolls || p.gold - p.refreshCost() < reserve)) break;
     p.refresh(pool);
   }
-  aiArrange(p, pool);
+  aiArrange(p, pool, style.smart);
   aiEquip(p);
 }

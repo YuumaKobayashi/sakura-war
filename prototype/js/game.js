@@ -14,6 +14,7 @@ class Game {
   constructor(opts = {}) {
     this.headless = !!opts.headless;     // 无界面模式：8 个 AI，用于测试
     this.onChange = opts.onChange || (() => {});
+    this.difficulty = AI_STYLES[opts.difficulty] ? opts.difficulty : 'normal';   // AI 难度，见 player.js
     this.pool = new MatchPool();
     this.players = [];
     for (let i = 0; i < 8; i++) {
@@ -31,6 +32,8 @@ class Game {
     this.carousel = null;
     this.star3 = new Set();   // 你这局合成过的 3 星
     this.playTime = 0;        // 这局实际玩了多少秒
+    this.pairs = [];          // 这回合谁打谁，准备阶段一开始就排好：[{ a, b, ghost }]
+    this.offer = null;        // 正等着你挑的御签：{ tier, keys, rerolled }
   }
 
   // ---------------- 续局存档 ----------------
@@ -38,13 +41,15 @@ class Game {
   serialize() {
     const ref = u => [u.card.id, u.star, u.items];
     return {
-      ver: GAME_VERSION, round: this.round, timer: Math.round(this.timer), playTime: Math.round(this.playTime), star3: [...this.star3],
+      ver: GAME_VERSION, difficulty: this.difficulty, round: this.round, timer: Math.round(this.timer), playTime: Math.round(this.playTime), star3: [...this.star3],
       pool: { counts: this.pool.counts, ids: this.pool.cards.map(c => c.id), remaining: this.pool.remaining },
       players: this.players.map(p => ({
         hp: p.hp, gold: p.gold, level: p.level, xp: p.xp, mains: p.mains, items: p.items, focus: p.focus, streak: p.streak,
         alive: p.alive, rank: p.rank, shop: p.shop.map(c => c && c.id), shopLocked: p.shopLocked,
+        slips: p.slips, emblems: p.emblems, interestCap: p.interestCap, extraSeats: p.extraSeats, freeRolls: p.freeRolls, recent: p.recent,
         units: p.units.map(u => [...ref(u), u.pos]), lastBoard: p.lastBoard && p.lastBoard.map(ref),
       })),
+      pairs: this.pairs.map(m => [m.a.id, m.b.id, m.ghost]), offer: this.offer,
       hpHistory: this.hpHistory, logs: this.logs,
       humanDamage: Object.values(this.humanDamage).map(d => [d.card.id, Math.round(d.dmg)]),
     };
@@ -56,11 +61,15 @@ class Game {
     this.pool.byTier = Object.fromEntries(['B', 'A', 'S'].map(t => [t, cards.filter(c => c.tier === t)]));
     d.players.forEach((s, i) => {
       const p = this.players[i];
-      for (const k of ['hp', 'gold', 'level', 'xp', 'mains', 'items', 'focus', 'streak', 'alive', 'rank', 'shopLocked']) p[k] = s[k];
+      for (const k of ['hp', 'gold', 'level', 'xp', 'mains', 'items', 'focus', 'streak', 'alive', 'rank', 'shopLocked', 'slips', 'emblems', 'interestCap', 'extraSeats', 'freeRolls', 'recent']) p[k] = s[k];
+      p.round = d.round;
       p.shop = s.shop.map(id => id && card(id));
       p.units = s.units.map(([id, star, items, pos]) => ({ uid: UID++, card: card(id), star, items, pos }));
       p.lastBoard = s.lastBoard ? s.lastBoard.map(([id, star, items]) => ({ card: card(id), star, items })) : undefined;
     });
+    if (![...d.players.flatMap(p => p.slips), ...(d.offer ? d.offer.keys : [])].every(slipValid)) throw new Error('存档里有不认识的签');
+    this.difficulty = AI_STYLES[d.difficulty] ? d.difficulty : 'normal'; this.offer = d.offer || null;
+    this.pairs = d.pairs.map(([a, b, ghost]) => ({ a: this.players[a], b: this.players[b], ghost }));
     this.hpHistory = d.hpHistory; this.logs = d.logs; this.round = d.round; this.star3 = new Set(d.star3); this.playTime = d.playTime || 0;
     this.humanDamage = Object.fromEntries(d.humanDamage.map(([id, dmg]) => [id, { card: card(id), dmg }]));
     this.phase = 'prep'; this.timer = Math.max(15, d.timer);   // 回来后至少给 15 秒缓一缓
@@ -72,9 +81,9 @@ class Game {
     const h = this.human, board = h.lastBoard || h.boardUnits();
     const snap = c => ({ id: c.id, name: c.name, tier: c.tier, cost: c.cost, faction: c.faction, classes: c.classes });
     return {
-      ts: Date.now(), ver: GAME_VERSION, rank: h.rank, round: this.round, level: h.level, mins: Math.round(this.playTime / 60),
+      ts: Date.now(), ver: GAME_VERSION, diff: this.difficulty, slips: h.slips, rank: h.rank, round: this.round, level: h.level, mins: Math.round(this.playTime / 60),
       star3: this.star3.size, mains: h.mains, names: this.players.map(p => p.name),
-      traits: computeTraits(board).filter(t => t.lvl >= 0).map(t => [t.trait.id, t.count, t.lvl]),
+      traits: computeTraits(board, h.emblems).filter(t => t.lvl >= 0).map(t => [t.trait.id, t.count, t.lvl]),
       board: board.map(u => ({ card: snap(u.card), star: u.star, items: u.items })),
       mvp: Object.values(this.humanDamage).sort((a, b) => b.dmg - a.dmg).slice(0, 5).map(m => ({ card: snap(m.card), dmg: m.dmg })),
       hp: this.hpHistory,
@@ -90,9 +99,9 @@ class Game {
     for (const [n, g] of CONFIG.streakBonus) if (a >= n) return g;
     return 0;
   }
-  interest(p) { return Math.min(CONFIG.maxInterest, Math.floor(p.gold / CONFIG.interestStep)); }
+  interest(p) { return Math.min(p.interestCap, Math.floor(p.gold / CONFIG.interestStep)); }
   income(p) { return CONFIG.baseIncome + this.interest(p) + this.streakBonus(p.streak); }
-  baseDamage() { return 2 + Math.floor(this.round / 5); }
+  baseDamage() { return CONFIG.baseDamage(this.round); }
   get pve() { return isPveRound(this.round); }
 
   // 野怪方：长得像一个玩家，但只有棋子
@@ -120,22 +129,84 @@ class Game {
   beginRound() {
     this.round++;
     for (const p of this.alive()) {
+      p.round = this.round;
       p.gold += this.income(p);
       if (this.round > 1) p.addXp(CONFIG.xpPerRound);   // 开局已是 2 级，第 1 回合不发经验
       if (p.shopLocked) p.shopLocked = false;
       else p.refresh(this.pool, true);
+      for (const key of p.slips) { const s = slipOf(key); if (s.round) s.round(p); }
     }
-    this.log(`第 ${this.round} 回合开始` + (this.pve ? `（野怪：${pveWave(this.round).title}）` : isCarouselRound(this.round) ? '（选秀）' : ''));
+    this.log(`第 ${this.round} 回合开始` + (this.pve ? `（野怪：${pveWave(this.round).title}）` : isCarouselRound(this.round) ? '（选秀）' : SLIP_ROUNDS[this.round] ? '（求签）' : ''));
     if (isCarouselRound(this.round)) { this.startCarousel(); return; }
     this.enterPrep();
   }
 
   enterPrep() {
-    for (const p of this.alive()) if (!p.isHuman) aiTurn(p, this.pool, this.round);
+    this.makePairs();
+    const tier = SLIP_ROUNDS[this.round];
+    for (const p of this.alive()) {
+      if (p.isHuman) { this.offer = tier ? { tier, keys: drawSlips(p, this, tier), rerolled: false } : null; continue; }
+      if (tier) { const keys = drawSlips(p, this, tier); if (keys.length) takeSlip(p, this, this.aiStyle(p).pickSlip(p, keys)); }
+      aiTurn(p, this.pool, this.round, this.aiStyle(p));
+    }
+    // 困难：下一个打你的 AI 会照着你上回合的站位来摆
+    const m = this.nextMatch(this.human);
+    if (m && !m.ghost && this.aiStyle(m.foe).counter) aiCounter(m.foe, this.human);
     this.phase = 'prep';
     this.timer = CONFIG.prepTime;
     this.carousel = null;
     this.onChange();
+  }
+  aiStyle(p) { return AI_STYLES[p.style || this.difficulty]; }
+
+  // ---------------- 配对 ----------------
+  // 随机排几十次，挑重复最少的一次：上一场刚打过的最不该再碰到，往前两场次之
+  makePairs() {
+    this.pairs = [];
+    if (this.pve) return;
+    const again = (p, q) => { const k = p.recent.indexOf(q.id); return k < 0 ? 0 : [10, 3, 1][k] || 0; };
+    let best = null, low = Infinity;
+    for (let n = 0; n < 40 && low > 0; n++) {
+      const list = Rand.shuffle(this.alive().slice()), pairs = [];
+      let cost = 0;
+      for (let i = 0; i < list.length; i += 2) {
+        let a = list[i], b = list[i + 1];
+        const ghost = !b;   // 奇数人时，落单的打另一个人的镜像
+        if (ghost) b = Rand.pick(list.filter(p => p !== a));
+        else if (b.isHuman) [a, b] = [b, a];   // 玩家固定在下半场
+        pairs.push({ a, b, ghost });
+        cost += again(a, b) + (ghost ? 0 : again(b, a));
+      }
+      if (cost < low) { low = cost; best = pairs; }
+    }
+    this.pairs = best;
+    for (const { a, b, ghost } of best) {
+      a.recent = [b.id, ...a.recent].slice(0, 3);
+      if (!ghost) b.recent = [a.id, ...b.recent].slice(0, 3);
+    }
+  }
+  // p 这回合的对手：{ foe, ghost }，野怪回合是 null
+  nextMatch(p) {
+    const m = p && this.pairs.find(m => m.a === p || (m.b === p && !m.ghost));
+    return m ? { foe: m.a === p ? m.b : m.a, ghost: m.ghost } : null;
+  }
+
+  // ---------------- 御签 ----------------
+  pickSlip(key) {
+    if (!this.offer || !this.offer.keys.includes(key)) return false;
+    this.offer = null;
+    takeSlip(this.human, this, key);
+    for (const u of this.human.units) if (u.star === 3) this.star3.add(u.card.id);   // 送的牌也可能凑出 3 星
+    this.log(`求到${SLIP_TIERS[slipOf(key).tier].name}签【${slipOf(key).title}】`);
+    this.onChange();
+    return true;
+  }
+  rerollSlips() {
+    const o = this.offer;
+    if (!o || o.rerolled) return false;
+    this.offer = { tier: o.tier, keys: drawSlips(this.human, this, o.tier, o.keys), rerolled: true };
+    this.onChange();
+    return true;
   }
 
   // ---------------- 选秀 ----------------
@@ -212,32 +283,19 @@ class Game {
   }
 
   startBattles() {
-    if (this.phase !== 'prep') return;
+    if (this.phase !== 'prep' || this.offer) return;   // 签还没挑，先不开打
     const h = this.human;
     if (h && h.alive) {
       const n = h.autoFill();
       if (n) this.log(`场上有空位，自动上阵了 ${n} 个棋子`);
     }
-    const list = Rand.shuffle(this.alive().slice());
     this.matches = [];
     this.humanMatch = null;
-    if (this.pve) {
-      const wave = pveWave(this.round);
-      for (const a of list) {
-        const b = this.monsterSide(wave);
-        const m = { a, b, pve: true, ghost: false, battle: new Battle(a, b, { visual: a.isHuman }) };
-        this.matches.push(m);
-        if (a.isHuman) this.humanMatch = m;
-        else m.battle.runInstant();
-      }
-    }
-    for (let i = 0; !this.pve && i < list.length; i += 2) {
-      let a = list[i], b = list[i + 1], ghost = false;
-      if (!b) { b = Rand.pick(this.alive().filter(p => p !== a)); ghost = true; } // 奇数人时打镜像
-      else if (b.isHuman) [a, b] = [b, a];                                       // 玩家固定在下半场
-      const m = { a, b, ghost, battle: new Battle(a, b, { visual: a.isHuman }) };
+    const pairs = this.pve ? this.alive().map(a => ({ a, b: this.monsterSide(pveWave(this.round)), pve: true, ghost: false })) : this.pairs;
+    for (const pair of pairs) {
+      const m = { ...pair, battle: new Battle(pair.a, pair.b, { visual: pair.a.isHuman }) };
       this.matches.push(m);
-      if (a.isHuman) this.humanMatch = m;
+      if (m.a.isHuman) this.humanMatch = m;
       else m.battle.runInstant();
     }
     this.phase = 'battle';
@@ -258,7 +316,7 @@ class Game {
   update(dt) {
     this.playTime += dt;
     if (this.phase === 'prep') {
-      this.timer -= dt;
+      if (!this.offer) this.timer -= dt;   // 挑签的时候不计时
       if (this.timer <= 0) this.startBattles();
     } else if (this.phase === 'battle') {
       if (this.intro > 0) { this.intro = Math.max(0, this.intro - dt); return; }
@@ -280,8 +338,8 @@ class Game {
   resolveRound() {
     const dmg = (b, side) => this.baseDamage() +
       b.alive(side).filter(u => !u.summoned).reduce((s, u) => s + u.star + TIER_INFO[u.card.tier].dmg, 0);
-    const win = p => { p.streak = p.streak > 0 ? p.streak + 1 : 1; p.gold += CONFIG.winGold; };
-    const lose = (p, d) => { p.streak = p.streak < 0 ? p.streak - 1 : -1; p.hp -= d; return d; };
+    const win = p => { p.streak = p.streak > 0 ? p.streak + 1 : 1; p.gold += CONFIG.winGold + (p.slips.includes('bounty') ? 3 : 0); if (p.slips.includes('mend')) p.healHp(2); };
+    const lose = (p, d) => { p.streak = p.streak < 0 ? p.streak - 1 : -1; p.hp -= d; if (p.slips.includes('bounty')) p.gold += 2; return d; };
 
     if (this.humanMatch) this.recordStats(this.humanMatch);
     for (const m of this.matches) {
@@ -304,7 +362,7 @@ class Game {
       if (w === 0) {
         win(m.a);
         if (!m.ghost) lose(m.b, dmg(b, 0));
-        humanMsg = `胜利！+${CONFIG.winGold} 金`;
+        humanMsg = `胜利！+${CONFIG.winGold + (m.a.slips.includes('bounty') ? 3 : 0)} 金`;
       } else if (w === 1) {
         const d = lose(m.a, dmg(b, 1));
         if (!m.ghost) win(m.b);
@@ -352,7 +410,7 @@ class Game {
     if (!h || !h.alive || this.phase === 'setup' || this.phase === 'over') return;
     this.eliminate(h, this.alive().length);
     this.hpHistory.push(this.players.map(p => Math.max(0, p.hp)));
-    this.carousel = null; this.humanMatch = null;
+    this.carousel = null; this.humanMatch = null; this.offer = null;
     this.phase = 'over';
     this.onChange();
   }

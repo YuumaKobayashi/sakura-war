@@ -33,7 +33,8 @@ function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
 function starsText(card, star) { return card.monster ? '' : card.tier === 'S' ? '♛' : '★'.repeat(star); }
 
 // ---------------- 提示框 ----------------
-function cardTipHTML(card, star = 1, extra = '') {
+// stance：站位天赋现在的状态，'on' 生效、'off' 没生效，不写就只列说明
+function cardTipHTML(card, star = 1, extra = '', stance = '') {
   const sm = STAR_MULT[star - 1], sk = SKILLS[card.skill];
   const stat = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
   return `<div class="tip-card tier-${card.tier}" style="--fc:${cardColor(card)}">
@@ -46,6 +47,7 @@ function cardTipHTML(card, star = 1, extra = '') {
       ${stat('生命', fmt(card.hp * sm))}${stat('攻击', fmt(card.atk * sm))}${stat('攻速', card.as)}
       ${stat('射程', card.range)}${stat('护甲', card.armor)}${stat('魔抗', card.mr)}</div>
     <div class="tip-sec tip-skill ${sk.sig ? 'sig' : ''}"><b>${sk.name}</b>${sk.sig ? '<em>专属</em>' : ''}<span>法力 ${card.mana}</span><p>${sk.desc(skillValue(card, star))}</p></div>
+    <div class="tip-sec tip-stance ${stance || ''}"><b>${iconSVG(card.classes[0])}${STANCES[card.classes[0]].name}</b><em>站位</em>${stance ? `<span>${stance === 'on' ? '生效中' : '没生效'}</span>` : ''}<p>${stanceDesc(card, star)}</p></div>
     ${extra ? `<div class="tip-sec tip-extra">${extra}</div>` : ''}</div>`;
 }
 function traitTipHTML(t, count = 0, lvl = -1) {
@@ -72,6 +74,10 @@ function monsterTipHTML(u) {
   return `<div class="tip-card" style="--fc:${c.color}"><div class="tip-art" style="background-image:url(${cardArtURL(c, 520, 260)})">
     <div class="tip-title"><b>${c.name}</b></div><div class="tip-sub">${c.summon ? '召唤物 · 存活不计入扣血' : '野怪 · 不计羁绊，不放技能'}</div></div>
     <div class="tip-sec tip-stats"><div><span>生命</span><b>${fmt(u.hp)}</b></div><div><span>攻击</span><b>${fmt(u.atk)}</b></div><div><span>射程</span><b>${c.range}</b></div></div></div>`;
+}
+function slipTipHTML(key) {
+  const s = slipOf(key), t = SLIP_TIERS[s.tier];
+  return `<div class="tip-sec tip-slip" style="--sc:${t.color}"><h4>${iconSVG(s.icon)}${s.title}<em>${t.name}</em></h4><p>${s.desc}</p></div>`;
 }
 function itemsLine(items) { return items.length ? '装备：' + items.map(id => ITEMS[id].name).join('、') : ''; }
 
@@ -145,7 +151,8 @@ function renderUI() {
   $('#t-hp').textContent = Math.max(0, h.hp);
   $('.hp-crystal').classList.toggle('low', h.hp <= 30);
   const it = game.interest(h);
-  $('#t-interest').innerHTML = Array.from({ length: CONFIG.maxInterest }, (_, i) => `<i class="${i < it ? 'on' : ''}">${iconSVG('cherry')}</i>`).join('') + `<small>利息 +${it}</small>`;
+  $('#t-interest').innerHTML = Array.from({ length: h.interestCap }, (_, i) => `<i class="${i < it ? 'on' : ''}">${iconSVG('cherry')}</i>`).join('') + `<small>利息 +${it}</small>`;
+  $('#t-interest').classList.toggle('many', h.interestCap > 5);
   $('#t-level').textContent = h.level;
   const max = h.level >= CONFIG.maxLevel;
   $('#t-xp').textContent = max ? '已满级' : `经验 ${h.xp}/${h.xpNeeded()}`;
@@ -156,7 +163,7 @@ function renderUI() {
   st.className = 'streak' + (h.streak > 1 ? ' win' : h.streak < -1 ? ' lose' : '');
   $('#btn-xp').disabled = h.gold < CONFIG.xpCost || max;
   $('#btn-refresh').disabled = h.gold < h.refreshCost();
-  $('#refresh-price').textContent = h.refreshCost();
+  $('#refresh-price').textContent = h.refreshCost() || '免费';
   $('#btn-refresh').classList.toggle('focused', !!h.focus);
   const fs = $('#sel-focus');
   if (fs.value !== (h.focus || '')) fs.value = h.focus || '';
@@ -167,9 +174,14 @@ function renderUI() {
   $('#btn-sound').firstElementChild.innerHTML = iconSVG(SFX.muted ? 'mute' : 'sound');
   $('#btn-stats').disabled = !game.lastStats;
   const nx = $('#t-next');
-  nx.textContent = game.phase === 'carousel' ? '选秀回合' : game.pve ? '野怪回合' : isPveRound(game.round + 1) ? '下回合 · 野怪' : isCarouselRound(game.round + 1) ? '下回合 · 选秀' : '';
-  nx.className = 'next-tag' + (game.pve || game.phase === 'carousel' ? ' now' : '');
+  const m = game.phase === 'prep' ? game.nextMatch(h) : null, r1 = game.round + 1;
+  const cur = game.phase === 'carousel' ? '选秀回合' : game.pve ? '野怪回合' : m ? `对手 · ${m.foe.name.replace('AI·', '')}${m.ghost ? '（镜像）' : ''}` : '';
+  const after = game.round < 1 ? '' : isPveRound(r1) ? '下回合野怪' : isCarouselRound(r1) ? '下回合选秀' : SLIP_ROUNDS[r1] ? '下回合求签' : '';
+  nx.innerHTML = [cur && `<b>${cur}</b>`, after].filter(Boolean).join('<br>');
   $('#mains').innerHTML = h.mains.map(id => tgHTML(id)).join('');
+  $('#slips-line').classList.toggle('hidden', !h.slips.length);
+  $('#my-slips').innerHTML = h.slips.map(k => `<span class="sl-chip" data-k="${k}" style="--sc:${SLIP_TIERS[slipOf(k).tier].color}">${slipOf(k).title}</span>`).join('');
+  $$('#my-slips .sl-chip').forEach(el => bindTip(el, () => slipTipHTML(el.dataset.k)));
   renderShop(); renderTraits(); renderItems(); renderPlayers(); renderLog(); updateHud();
   if (game.phase === 'prep' && h.alive) STORE.saveRun(game.serialize());   // 准备阶段的每一步都存，关掉网页能接着打
 }
@@ -178,7 +190,7 @@ function renderShop() {
   const h = game.human, box = $('#shop');
   const key = h.shop.map(c => c ? c.id : '-').join() + '|' + h.gold + '|' + h.units.map(u => u.card.id + u.star).join() + h.mains.join();
   if (key === ui.lastShopKey) return;   // 没变就不重建，避免悬停闪烁
-  ui.lastShopKey = key;
+  ui.lastShopKey = key; S.hiCard = null;
   box.innerHTML = '';
   h.shop.forEach((c, i) => {
     const el = document.createElement('div');
@@ -187,7 +199,8 @@ function renderShop() {
     const canStar = h.wouldMerge(c);
     el.className = `card tier-${c.tier}` + (h.gold < c.cost ? ' poor' : '') + (canStar ? ' canstar' : '');
     el.style.setProperty('--fc', cardColor(c));
-    el.style.setProperty('--i', i);
+    el.style.setProperty('--i', i); el.dataset.id = c.id;
+    el.addEventListener('mouseenter', () => { S.hiCard = c.id; }); el.addEventListener('mouseleave', () => { S.hiCard = null; });   // 手里同名的棋子亮起来
     el.innerHTML = `${cardFrameHTML(c)}
       <span class="card-cost">${c.cost}</span>
       ${canStar ? '<span class="card-up">可升星</span>' : owned ? `<span class="card-owned">已有 ${owned}</span>` : ''}
@@ -269,21 +282,27 @@ function renderItems() {
 
 const AV_COLORS = ['#46d6c8', '#7cc8ff', '#ff6a3d', '#a97bff', '#eda35a', '#3f9dff', '#ff7ad6', '#b9c6d2'];
 function renderPlayers() {
-  const vs = game.phase === 'battle' && game.humanMatch && !game.humanMatch.pve ? game.humanMatch.b : null;
+  const nm = game.phase === 'prep' && game.nextMatch(game.human);
+  const vs = game.phase === 'battle' ? (game.humanMatch && !game.humanMatch.pve ? game.humanMatch.b : null) : nm ? nm.foe : null;
   const me = STORE.profile();
   const list = game.players.slice().sort((a, b) => (b.alive - a.alive) || (b.hp - a.hp) || (a.rank - b.rank));
   const dots = p => `<span class="fd">${p.mains.map(id => `<i style="background:${TRAITS[id].color}"></i>`).join('')}</span>`;
   $('#players').innerHTML = list.map(p => {
     const initial = p.isHuman ? '你' : p.name.replace('AI·', '').slice(0, 1);
     const hurt = ui.seen.hurt[p.id], age = hurt ? now() - hurt.t : 1e9;
-    const cls = [p.isHuman && 'me', p === vs && 'vs', !p.alive && 'dead', p.alive && p.hp <= 30 && 'low', age < 2000 && 'hurt'].filter(Boolean).join(' ');
+    const cls = [p.isHuman && 'me', p === vs && 'vs', !p.isHuman && p.alive && 'can', S.peek === p.id && 'peek', !p.alive && 'dead', p.alive && p.hp <= 30 && 'low', age < 2000 && 'hurt'].filter(Boolean).join(' ');
     return `<div class="pl ${cls}" data-id="${p.id}" style="--c:${AV_COLORS[p.id]};--dl:${-Math.round(Math.min(age, 2000))}ms">
       <div class="av ${p.isHuman ? 'frame-' + me.frame[1] : ''}"><span>${initial}</span><small>${p.level}</small></div>
       <div class="pl-main"><div class="pl-top"><span class="nm">${p.name}</span>${p.isHuman ? '' : dots(p)}${age < 2000 ? `<i class="loss">−${hurt.d}</i>` : ''}<span class="hp">${p.alive ? p.hp : `第 ${p.rank}`}</span></div>
       <div class="bar"><i style="width:${Math.max(0, p.hp)}%"></i></div>${p.isHuman ? `<div class="ti">${me.title}${dots(p)}</div>` : ''}</div>
     </div>`;
   }).join('');
-  $$('#players .pl').forEach(el => bindTip(el, () => playerTipHTML(game.players[+el.dataset.id])));
+  $$('#players .pl').forEach(el => {
+    const p = game.players[+el.dataset.id];
+    bindTip(el, () => playerTipHTML(p));
+    // 点一下：对面半场换成他的阵容；再点一下回到这回合的对手
+    if (!p.isHuman && p.alive) el.onclick = () => { if (game.phase !== 'prep') return; S.peek = S.peek === p.id || (S.peek == null && p === vs) ? null : p.id; SFX.play('click'); hideTip(); renderPlayers(); };
+  });
   $$('#players .loss').forEach(el => { el.onanimationend = () => el.remove(); });   // 淡出后把位置让回给名字
 }
 function playerTipHTML(p) {
@@ -291,7 +310,8 @@ function playerTipHTML(p) {
   const tr = p.alive ? p.traits().filter(t => t.lvl >= 0).map(t => `${t.trait.name}${t.count}`).join(' · ') : '';
   return `<div class="tip-sec tip-player"><h4>${p.name}</h4><div class="sub">偏好：${p.mains.map(id => TRAITS[id].name).join('、')}${p.items.length ? ` · 没穿的装备 ${p.items.length} 件` : ''}</div><div class="sub">等级 ${p.level} · 生命 ${Math.max(0, p.hp)} · ${p.streak > 1 ? p.streak + ' 连胜' : p.streak < -1 ? -p.streak + ' 连败' : '无连胜'}</div>
     ${tr ? `<div class="sub">羁绊：${tr}</div>` : ''}
-    <div class="mini-board">${board.map(u => `<span class="mini tier-${u.card.tier}" style="background-image:url(${cardArtURL(u.card, 120, 120)})"><em>${starsText(u.card, u.star)}</em></span>`).join('') || '<span class="sub">场上没有棋子</span>'}</div></div>`;
+    ${p.slips.length ? `<div class="sub">御签：${p.slips.map(k => slipOf(k).title).join('、')}</div>` : ''}
+    <div class="mini-board">${board.map(u => `<span class="mini tier-${u.card.tier}" style="background-image:url(${cardArtURL(u.card, 120, 120)})"><em>${starsText(u.card, u.star)}</em></span>`).join('') || '<span class="sub">场上没有棋子</span>'}</div>${!p.isHuman && p.alive && game.phase === 'prep' ? '<div class="sub hint">点一下，在对面半场看他怎么站</div>' : ''}</div>`;
 }
 
 function renderLog() {
@@ -334,14 +354,16 @@ function updateBattleMode(dt) {
     const cnt = `存活 ${real.filter(u => !u.dead).length}/${real.length}`, c = el.querySelector('.bh-cnt');
     if (c.textContent !== cnt) c.textContent = cnt;
   });
-  const t = isPaused() ? '暂停' : game.intro > 0 ? '准备' : b.over ? '结束' : Math.max(0, Math.ceil(CONFIG.battleTimeLimit - b.time)) + ' 秒';
+  const t = isPaused() ? '暂停' : game.intro > 0 ? '准备' : b.over ? '结束' : b.heat > 1 ? `加时 ×${b.heat.toFixed(1)}` : Math.max(0, Math.ceil(CONFIG.overtime - b.time)) + ' 秒';
+  $('#battle-hud').classList.toggle('hot', b.heat > 1 && !b.over);
   const tm = $('#battle-hud .bh-time');
   if (tm.textContent !== t) tm.textContent = t;
 }
 
 function updateHud() {
   let t = '', fill = 0, battle = false;
-  if (game.phase === 'prep') {
+  if (game.offer) { t = '求签 · 挑好再继续'; fill = 1; }
+  else if (game.phase === 'prep') {
     t = `${game.pve ? '野怪回合 · ' : ''}准备阶段 · ${Math.max(0, Math.ceil(game.timer))} 秒`;
     fill = game.timer / CONFIG.prepTime;
   } else if (game.phase === 'carousel') {
@@ -350,7 +372,7 @@ function updateHud() {
     fill = c && c.humanTurn ? c.timer / CAROUSEL_PICK_TIME : 1;
   } else if (game.phase === 'battle' && game.humanMatch) {
     const m = game.humanMatch;
-    t = game.intro > 0 ? `对局开始 · ${m.b.name}` : `正在对战 ${m.b.name}${m.ghost ? '（镜像）' : ''}`;
+    t = game.intro > 0 ? `对局开始 · ${m.b.name}` : m.battle.heat > 1 && !m.battle.over ? '加时 · 伤害渐涨，治疗护盾减半' : `正在对战 ${m.b.name}${m.ghost ? '（镜像）' : ''}`;
     fill = Math.min(1, m.battle.time / CONFIG.battleTimeLimit);
     battle = true;
   } else if (game.phase === 'over') t = '本局结束';
@@ -361,8 +383,8 @@ function updateHud() {
   if (el.textContent !== t) el.textContent = t;
   $('#phase-fill').style.width = `${Math.max(0, fill) * 100}%`;
   $('.phase-bar').classList.toggle('battle', battle);
-  $('.phase-bar').classList.toggle('urgent', game.phase === 'prep' && game.timer < 8);
-  const left = game.phase === 'prep' ? Math.ceil(game.timer) : 0;   // 最后 5 秒，一秒敲一下
+  $('.phase-bar').classList.toggle('urgent', game.phase === 'prep' && game.timer < 8 && !game.offer);
+  const left = game.phase === 'prep' && !game.offer ? Math.ceil(game.timer) : 0;   // 最后 5 秒，一秒敲一下
   if (ui.seen && left !== ui.seen.tick) { ui.seen.tick = left; if (left > 0 && left <= 5 && !isPaused() && !GUIDE.holding()) SFX.play('tick'); }
   const over = battle && game.humanMatch.battle.over;
   const rl = over ? '结算中' : battle ? (game.intro > 0 ? '跳过动画' : '跳过战斗') : game.phase === 'carousel' ? '选秀中' : '开始战斗';
@@ -417,6 +439,7 @@ function doBuyXp() {
 function togglePause() { if (!isLive()) return; setPaused(!ui.paused); SFX.play('click'); }
 function doReady() {
   setPaused(false);   // 暂停时点开始或跳过，就当是继续
+  if (game.offer) { ui.slipFold = false; renderSlips(); toast('先挑一支签，再开始战斗', 'bad'); SFX.play('error'); return; }
   if (game.phase === 'prep') game.startBattles();
   else if (game.phase === 'battle' && game.intro > 0) game.intro = 0;
   else if (game.phase === 'battle') game.skipBattle();
@@ -438,11 +461,22 @@ function humanTokenAt(mx, my) {
   }
   return best;
 }
+// 场上棋子的站位天赋有没有生效。备战席上的不算
+function stanceState(u) {
+  const st = u.pos.type === 'board' && S.hint ? S.hint.get(u) : null;
+  return st ? (st.on ? 'on' : 'off') : '';
+}
 function battleUnitAt(mx, my) {
   const b = game.phase === 'battle' && game.humanMatch && game.intro <= 0 ? game.humanMatch.battle : null;
   if (!b) return null;
   const r = tokenR();
   return b.units.find(u => { if (u.dead) return false; const [x, y] = w2s(u.x, u.y); return Math.hypot(mx - x, my - (y - r * 1.08)) < r; }) || null;
+}
+// 指着棋子时，商店里同名的牌也亮一下
+function markSame(id) {
+  if (ui.same === id) return;
+  ui.same = id;
+  $$('#shop .card').forEach(el => el.classList.toggle('same', !!id && el.dataset.id === id));
 }
 function canDropOn(cell) {
   return cell && cell.type !== 'enemy' && !(cell.type === 'board' && game.phase !== 'prep');
@@ -509,12 +543,16 @@ function bindInput() {
       S.cv.style.cursor = 'grabbing';
       return;
     }
-    if (e.target !== S.cv) { if (S.hoverUnit) { S.hoverUnit = null; hideTip(); } return; }
+    if (e.target !== S.cv) { if (S.hoverUnit) { S.hoverUnit = null; hideTip(); markSame(null); } return; }
     const u = humanTokenAt(e.clientX, e.clientY);
     const bu = !u && battleUnitAt(e.clientX, e.clientY);
-    S.hoverUnit = u || bu || null;
+    const fu = !u && !bu && game.phase === 'prep' ? foeUnitAt(e.clientX, e.clientY) : null;
+    S.hoverUnit = u || bu || fu || null;
     S.cv.style.cursor = u ? 'grab' : 'default';
-    if (u) showTip(cardTipHTML(u.card, u.star, [itemsLine(u.items), `卖掉可得 ${game.human.sellValue(u)} 金` + (u.items.length ? '，装备回到装备栏' : '')].filter(Boolean).join('<br>')), e);
+    markSame(u ? u.card.id : null);
+    if (u) showTip(cardTipHTML(u.card, u.star, [itemsLine(u.items), `卖掉可得 ${game.human.sellValue(u)} 金` + (u.items.length ? '，装备回到装备栏' : '')].filter(Boolean).join('<br>'), stanceState(u)), e);
+    else if (fu && fu.card.monster) showTip(monsterTipHTML({ card: fu.card, hp: fu.card.hp, atk: fu.card.atk }), e);
+    else if (fu) showTip(cardTipHTML(fu.card, fu.star, [`${previewFoe().name} 的棋子`, itemsLine(fu.items)].filter(Boolean).join('<br>'), stanceMap(previewFoe().units).get(fu).on ? 'on' : 'off'), e);
     else if (bu && bu.card.monster) showTip(monsterTipHTML(bu), e);
     else if (bu) showTip(cardTipHTML(bu.card, bu.star, [`${bu.side ? '敌方' : '己方'} · 生命 ${fmt(bu.hp)}/${fmt(bu.maxHp)} · 已造成 ${fmt(bu.dmgDealt)} 伤害`, itemsLine(bu.items)].filter(Boolean).join('<br>')), e);
     else hideTip();
@@ -597,6 +635,7 @@ function toggleSound() { SFX.setMuted(!SFX.muted); toast(SFX.muted ? '声音已�
 // 选偏好阵营。onCancel：退回主界面；dropRound：开始后会放弃的那一局停在第几回合
 function showStartModal(onStart, onCancel, dropRound = 0) {
   const pool = game.pool, sel = [], need = CONFIG.mainFactionCount;
+  let diff = STORE.setting('difficulty') || (STORE.setting('guide') ? 'easy' : 'normal');   // 没选过：跟着引导的新手先从简单开始
   const back = () => { closeModal(); onCancel(); };
   openModal({
     title: '选择偏好阵营', cls: 'wide start', onEsc: back,
@@ -604,6 +643,7 @@ function showStartModal(onStart, onCancel, dropRound = 0) {
     extra: '<button id="pf-chip" class="pf-chip"></button>',
     body: `<div class="pool-line"><span class="lbl">本局卡池</span>
       ${['B', 'A', 'S'].map(t => `<span class="tier-chip tier-${t}"><b>${pool.counts[t]}</b> 种${TIER_NAME[t]}<small>每种 ${CONFIG.copies[t]} 份</small></span>`).join('')}
+      <span class="lbl diff-lbl">难度</span><div class="seg" id="sel-diff">${Object.entries(AI_STYLES).map(([k, a]) => `<button data-v="${k}">${a.name}</button>`).join('')}</div>
     </div>
     <div class="faction-grid">${FACTIONS.map(f => {
       const n = pool.factionCount(f.id);
@@ -628,6 +668,12 @@ function showStartModal(onStart, onCancel, dropRound = 0) {
       $('#btn-start').disabled = sel.length !== need;
     };
   });
+  const showDiff = () => $$('#sel-diff button').forEach(b => b.classList.toggle('on', b.dataset.v === diff));
+  $$('#sel-diff button').forEach(b => {
+    b.onclick = () => { diff = b.dataset.v; STORE.setting('difficulty', diff); showDiff(); };
+    bindTip(b, () => `<div class="tip-sec"><b>${AI_STYLES[b.dataset.v].name}</b><br>${AI_STYLES[b.dataset.v].note}<br>档案经验 ×${STORE.xpRate[b.dataset.v]}</div>`);
+  });
+  showDiff();
   // 右上角：档案小卡片，点开看战绩
   const chip = () => {
     const b = $('#pf-chip'); if (!b) { document.removeEventListener('profile-closed', chip); return; }
@@ -635,7 +681,7 @@ function showStartModal(onStart, onCancel, dropRound = 0) {
     b.innerHTML = `${avatarHTML(p)}<span><b>${p.name || '你'} <em>Lv.${p.level}</em></b><small>${t.games ? `${t.games} 局 · 前四率 ${Math.round(t.top4 / t.games * 100)}%` : p.title}</small></span>`;
   };
   chip(); $('#pf-chip').onclick = () => PROFILE.open(); document.addEventListener('profile-closed', chip);
-  $('#btn-start').onclick = () => { closeModal(); onStart(sel.slice()); };
+  $('#btn-start').onclick = () => { closeModal(); onStart(sel.slice(), diff); };
   $('#btn-back').onclick = back;
 }
 
@@ -680,7 +726,7 @@ function showGameOver(res, onAgain, onHome) {
   const home = () => { closeModal(); onHome(); };
   openModal({ cls: 'wide', onEsc: home, body: `<div class="over">
     <div class="over-top"><div class="over-rank" style="--sc:${rankColor(rec.rank)}"><small>最终名次</small><b>${rec.rank}</b><em>${rankWord(rec.rank)}</em></div>
-    <div class="over-side"><p class="over-sub">撑了 ${rec.round} 个回合 · 最后 ${rec.level} 级</p>
+    <div class="over-side"><p class="over-sub">${rec.diff ? `难度${AI_STYLES[rec.diff].name} · ` : ''}撑了 ${rec.round} 个回合 · 最后 ${rec.level} 级</p>
     <div class="over-xp">${avatarHTML(STORE.profile())}<div><div class="xr"><b>Lv.${a.level}${up ? '<em>升级！</em>' : ''}</b><span>+${rec.xp} 经验 · ${a.xp} / ${a.need}</span></div>
       <div class="pf-bar"><i style="width:${Math.min(100, a.xp / a.need * 100)}%"></i></div>
       ${res.newTitles.length ? `<small>解锁称号：${res.newTitles.join('、')}</small>` : ''}</div></div></div></div>
@@ -690,6 +736,38 @@ function showGameOver(res, onAgain, onHome) {
   $('#btn-home').onclick = home;
   $('#btn-history').onclick = () => PROFILE.open('matches');
   SFX.play(rec.rank <= 4 ? 'win' : 'lose');
+}
+
+// ---------------- 御签 ----------------
+// 棋盘上方并排三支签，挑一支。可以先收起来看看棋盘和商店，倒计时不走
+function renderSlips() {
+  let el = $('#slips');
+  const o = game.offer;
+  if (!o) { if (el) { el.remove(); hideTip(); } ui.slipFold = false; return; }
+  const key = o.keys.join() + o.rerolled + !!ui.slipFold;
+  if (el && el.dataset.key === key) return;
+  const fresh = !el;
+  if (!el) { el = document.createElement('div'); el.id = 'slips'; $('#app').appendChild(el); }
+  const t = SLIP_TIERS[o.tier];
+  hideTip();
+  el.dataset.key = key; el.className = ui.slipFold ? 'fold' : ''; el.style.setProperty('--sc', t.color);
+  el.innerHTML = ui.slipFold ? `<button class="btn-primary" id="sl-open"><span data-icon="sakura"></span><em>回来挑签</em></button>` : `
+    <div class="cr-head"><h2>求 签</h2><p>三支<b>${t.name}</b>里挑一支，效果持续整局</p></div>
+    <div class="sl-cards">${o.keys.map((k, i) => { const s = slipOf(k); return `<button class="sl-card" data-k="${k}" style="--i:${i}">
+      <small>${t.name}</small><i>${iconSVG(s.icon)}</i><b>${s.title}</b><p>${s.desc}</p></button>`; }).join('')}</div>
+    <div class="sl-foot"><button class="btn-metal" id="sl-re" ${o.rerolled ? 'disabled' : ''}><span data-icon="refresh"></span><span>${o.rerolled ? '已经换过了' : '换一批（1 次）'}</span></button>
+      <button class="btn-ghost" id="sl-fold">先看看棋盘</button></div>`;
+  hydrateIcons(el);
+  const on = (id, f) => { const b = el.querySelector(id); if (b) b.onclick = f; };
+  on('#sl-open', () => { ui.slipFold = false; renderSlips(); });
+  on('#sl-fold', () => { ui.slipFold = true; renderSlips(); });
+  on('#sl-re', () => { if (game.rerollSlips()) SFX.play('refresh'); });
+  el.querySelectorAll('.sl-card').forEach(b => { b.onclick = () => {
+    const s = slipOf(b.dataset.k);
+    if (!game.pickSlip(b.dataset.k)) return;
+    SFX.play('loot'); toast(`求得<b>${s.title}</b>：${s.desc}`, 'good');
+  }; });
+  if (fresh) SFX.play('turn');
 }
 
 // ---------------- 选秀 ----------------
